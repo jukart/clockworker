@@ -28,7 +28,7 @@ Built and tested in the browser and in simulation. The firmware builds, but has 
 - **Gentle wake-up:** during the last 5 minutes a dimmed screen slowly gets brighter, and four sleepy workers shuffle in with coffee. When it rings they grab their hammers.
 - The bell next to the small clock is muted blue when the alarm will not ring within the next 24 hours.
 - Tap to snooze for 5 minutes, hold to switch it off. It gives up after 5 minutes.
-- A snoozed or ringing alarm survives a power cut or a page reload. If its time has passed meanwhile it rings at once, but not more than half an hour late.
+- A snoozed or ringing alarm survives a power cut or a page reload. If its time has passed meanwhile it rings at once, but not more than half an hour late. The same goes for an alarm that came due while the clock was off.
 
 ## Timer
 

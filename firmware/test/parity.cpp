@@ -109,6 +109,19 @@ int main(int, char** argv) {
       }
       report("resumed", n);
     }
+    for (int minute : {420, 1435}) for (bool enabled : {true, false}) for (int repeat = 0; repeat < 4; repeat++)  // missed alarms
+      for (int after : {0, 1, 600, 1800, 1801, 86000}) for (int handled : {0, 600, 601, 90000}) for (int weekday = 0; weekday < 7; weekday++) {
+        World s;
+        Alarm alarm;
+        resetWorld(s, (minute * 60 + after) % 86400);
+        s.weekday = weekday;
+        alarm.minute = minute;
+        alarm.enabled = enabled;
+        alarm.repeat = static_cast<Repeat>(repeat);
+        s.alarm = &alarm;
+        add(ringMissedAlarm(s, handled) ? 1 : 2);
+      }
+    report("missed", -1);
     World d;
     Surprises special;
     resetWorld(d, 15 * 3600 + 3590);

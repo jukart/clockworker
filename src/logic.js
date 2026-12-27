@@ -372,13 +372,22 @@
     stopRinging(world, 'snoozed');
   }
 
+  const TOO_LATE = 30 * 60; // s
   // After a power cut or a reload: carry on with a snoozed or ringing alarm that was to ring in
   // `seconds`, less than 0 if that moment has passed. More than half an hour late it is pointless.
   function resumeAlarm(world, seconds) {
-    if (world.alarm.state !== 'idle' || seconds * TICKS > SNOOZE + TICKS || seconds < -30 * 60) return false;
+    if (world.alarm.state !== 'idle' || seconds * TICKS > SNOOZE + TICKS || seconds < -TOO_LATE) return false;
     world.alarm.until = (world.tick + Math.max(0, Math.floor(seconds * TICKS))) % DAY;
     world.alarm.state = 'snoozed'; // if it is due, it rings on the next tick
     return true;
+  }
+  // Rings now if the alarm came due while the clock was off. `handled` = seconds since it last rang
+  // or was set, so that nothing rings twice or for a time before it was set. Needs world.weekday.
+  function ringMissedAlarm(world, handled) {
+    const a = world.alarm, due = a.minute * MINUTE, late = (world.tick - due + DAY) % DAY;
+    const weekday = world.tick < due ? (world.weekday + 6) % 7 : world.weekday; // it may have been yesterday
+    if (!a.enabled || a.state !== 'idle' || late === 0 || late > TOO_LATE * TICKS || late >= handled * TICKS || !ringsOn(a, weekday)) return false;
+    return resumeAlarm(world, 0);
   }
   // The other way round: seconds until it rings (again); 0 while it rings, null if nothing is pending.
   function alarmPending(world) {
@@ -1057,7 +1066,7 @@
 
   const api = { SCREEN_W, SCREEN_H: 240, FLOOR_Y, DIGIT_X, DIGIT_Y, DIGIT_MASK, SEGMENTS,
                 TICKS, digitsOf, leadSeconds, createWorld, step,
-                createAlarm, ringsOn, ringsSoon, waking, wakeLevel, WAKE, snoozeAlarm, dismissAlarm, resumeAlarm, alarmPending, alarmTone, alarmVolume,
+                createAlarm, ringsOn, ringsSoon, waking, wakeLevel, WAKE, snoozeAlarm, dismissAlarm, resumeAlarm, ringMissedAlarm, alarmPending, alarmTone, alarmVolume,
                 createTimer, startTimer, stopTimer, timerTone, timerVolume,
                 createSurprises, resting, birthdayNames, weatherKind, canPlay };
   if (typeof module !== 'undefined') module.exports = api;

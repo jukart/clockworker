@@ -93,6 +93,14 @@ if (mode === 'day') { // state of every worker at every tick
     }
     report('resumed ' + n);
   });
+  for (const minute of [420, 1435]) for (const enabled of [true, false]) for (const repeat of [0, 1, 2, 3]) // missed alarms
+    for (const after of [0, 1, 600, 1800, 1801, 86000]) for (const handled of [0, 600, 601, 90000]) for (let weekday = 0; weekday < 7; weekday++) {
+      const s = L.createWorld((minute * 60 + after) % 86400);
+      s.weekday = weekday;
+      s.alarm = L.createAlarm(minute, enabled, repeat);
+      add(L.ringMissedAlarm(s, handled) ? 1 : 2);
+    }
+  report('missed');
   const d = L.createWorld(15 * 3600 + 3590); // Friday, then a birthday
   d.weekday = 5;
   d.surprises = L.createSurprises(5);

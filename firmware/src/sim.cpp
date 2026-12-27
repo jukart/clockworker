@@ -1204,11 +1204,20 @@ void snoozeAlarm(World& world) {
 
 void dismissAlarm(World& world) { stopRinging(world, AlarmState::Idle); }
 
+constexpr int TOO_LATE = 30 * 60;  // s
 bool resumeAlarm(World& world, double seconds) {
-  if (world.alarm->state != AlarmState::Idle || seconds * TICKS > SNOOZE + TICKS || seconds < -30 * 60) return false;
+  if (world.alarm->state != AlarmState::Idle || seconds * TICKS > SNOOZE + TICKS || seconds < -TOO_LATE) return false;
   world.alarm->until = (world.tick + std::max(0, static_cast<int>(std::floor(seconds * TICKS)))) % DAY;
   world.alarm->state = AlarmState::Snoozed;  // if it is due, it rings on the next tick
   return true;
+}
+
+bool ringMissedAlarm(World& world, double handled) {
+  const Alarm& a = *world.alarm;
+  const int32_t due = a.minute * MINUTE, late = (world.tick - due + DAY) % DAY;
+  const int weekday = world.tick < due ? (world.weekday + 6) % 7 : world.weekday;  // it may have been yesterday
+  if (!a.enabled || a.state != AlarmState::Idle || late == 0 || late > TOO_LATE * TICKS || late >= handled * TICKS || !ringsOn(a, weekday)) return false;
+  return resumeAlarm(world, 0);
 }
 
 double alarmPending(const World& world) {

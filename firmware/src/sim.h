@@ -162,6 +162,9 @@ void dismissAlarm(World& world);
 // After a power cut: carry on with a snoozed or ringing alarm that was to ring in `seconds`,
 // less than 0 if that moment has passed. More than half an hour late it is pointless.
 bool resumeAlarm(World& world, double seconds);
+// Rings now if the alarm came due while the clock was off. `handled` = seconds since it last rang
+// or was set, so that nothing rings twice or for a time before it was set. Needs world.weekday.
+bool ringMissedAlarm(World& world, double handled);
 // The other way round: seconds until it rings (again); 0 while it rings, -1 if nothing is pending.
 double alarmPending(const World& world);
 int alarmToneAt(int32_t ticks);       // Hz, 0 = silence

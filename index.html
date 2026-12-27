@@ -248,9 +248,19 @@
   $('controls').onsubmit = e => e.preventDefault();
 
   const alarmActive = () => alarm.enabled || alarm.state !== 'idle';
-  let shownEnabled;
+  // Up to when the alarm has been taken care of: when it last rang or was set, in ms since 1970
+  let handledAt = Date.now();
+  try { handledAt = Number(localStorage.getItem('clockworker-handled')) || handledAt; } catch { /* now */ }
+  function alarmHandled() {
+    handledAt = Date.now();
+    try { localStorage.setItem('clockworker-handled', handledAt); } catch { /* not saved */ }
+  }
+  let shownEnabled, shownSetting = '';
   function showAlarm() {
     shownEnabled = alarm.enabled;
+    const setting = [alarm.minute, alarm.enabled, alarm.repeat].join();
+    if (shownSetting && setting !== shownSetting) alarmHandled();
+    shownSetting = setting;
     $('alarmOn').checked = alarmActive();
     $('alarmRepeat').value = alarm.repeat;
     $('alarmTime').value = [Math.floor(alarm.minute / 60), alarm.minute % 60].map(n => String(n).padStart(2, '0')).join(':');
@@ -339,13 +349,18 @@
   // A snoozed or ringing alarm survives a reload: when it is to ring, in ms since 1970, 0 = nothing pending
   let ringAt = 0, ringState = 'idle';
   try { ringAt = Number(localStorage.getItem('clockworker-ring-at')) || 0; } catch { /* none */ }
-  function resumeRing() {
-    if (ringAt && !anchor && !Clockworker.resumeAlarm(world, (ringAt - Date.now()) / 1000)) ringAt = 0;
+  function resumeRing(forward = true) { // forward: time has passed, so an alarm may have been missed
+    if (anchor) return;
+    if (ringAt && !Clockworker.resumeAlarm(world, (ringAt - Date.now()) / 1000)) ringAt = 0;
+    if (!forward) return;
+    world.weekday = new Date().getDay();
+    Clockworker.ringMissedAlarm(world, (Date.now() - handledAt) / 1000);
   }
   function rememberRing() {
     const state = anchor ? 'idle' : alarm.state; // not for test times
     if (state === ringState) return;
     ringState = state;
+    if (state === 'ringing') alarmHandled();
     ringAt = state === 'idle' ? 0 : Math.round(Date.now() + Clockworker.alarmPending(world) * 1000);
     try { localStorage.setItem('clockworker-ring-at', ringAt); } catch { /* not saved */ }
   }
@@ -364,7 +379,7 @@
     updatedAt = Date.now();
     if (behind > 600 * Clockworker.TICKS || behind < -Clockworker.TICKS) {
       newWorld(shown);
-      resumeRing();
+      resumeRing(behind > 0);
       if (timer.state === 'running') timer.left = Math.max(1, timer.left - away); // it ran on while the computer slept
     } else for (; behind > 0; behind--) Clockworker.step(world);
     world.weekday = date.getDay();

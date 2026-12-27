@@ -396,3 +396,26 @@ test('a snoozed or ringing alarm survives a power cut', () => {
   assert.equal(L.alarmPending(w), null);
   assert.equal(L.resumeAlarm(w, 7200), false); // nonsense, for example after a clock change
 });
+
+test('an alarm missed during a power cut rings late, but never twice', () => {
+  const back = (minute, after, handled, { repeat = 1, enabled = true, weekday = 3 } = {}) => {
+    const w = L.createWorld((minute * 60 + after) % 86400);
+    w.weekday = weekday;
+    w.alarm = L.createAlarm(minute, enabled, repeat);
+    const missed = L.ringMissedAlarm(w, handled);
+    run(w, 2);
+    assert.equal(w.alarm.state, missed ? 'ringing' : 'idle');
+    assert.equal(w.alarm.enabled, enabled && !(missed && repeat === 0)); // a one-time alarm is used up
+    return missed;
+  };
+  const day = 86400;
+  assert.ok(back(420, 600, day));                           // off from 6:50 to 7:10
+  assert.ok(back(420, 600, day, { repeat: 0 }));
+  assert.ok(!back(420, 1900, day));                         // more than half an hour late
+  assert.ok(!back(420, 600, 590));                          // rang at 7:00 and was switched off, or set after 7:00
+  assert.ok(!back(420, -600, day));                         // still to come
+  assert.ok(!back(420, 600, day, { enabled: false }));
+  assert.ok(!back(420, 600, day, { repeat: 2, weekday: 6 })); // not on a Saturday
+  assert.ok(back(1435, 600, day, { repeat: 2, weekday: 6 })); // due on Friday, back on Saturday after midnight
+  assert.ok(!back(1435, 600, day, { repeat: 3, weekday: 6 }));
+});

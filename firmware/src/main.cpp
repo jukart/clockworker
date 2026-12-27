@@ -113,6 +113,9 @@ static void soundTask(void*) {
 
 // --- Alarm settings ----------------------------------------------------------
 
+// Up to when the alarm has been taken care of: when it last rang or was set, seconds since 1970
+static void alarmHandled() { prefs.putLong64("handled", time(nullptr)); }
+
 static void saveAlarmIfChanged() {
   static int minute = -1;
   static bool enabled = false;
@@ -126,22 +129,26 @@ static void saveAlarmIfChanged() {
   prefs.putInt("minute", minute);
   prefs.putBool("enabled", enabled);
   prefs.putInt("repeat", static_cast<int>(repeat));
+  alarmHandled();
 }
 
 // A snoozed or ringing alarm survives a power cut: the moment it is to ring is stored as seconds
 // since 1970, 0 = nothing pending. Written only when the state changes, to spare the flash.
 static AlarmState storedState = AlarmState::Idle;
 
-static void resumeRing(int64_t now) {
+static void resumeRing(int64_t now, bool forward) {  // forward: time has passed, so an alarm may have been missed
   const int64_t ringAt = prefs.getLong64("ringAt", 0);
-  if (!ringAt) return;
-  if (!resumeAlarm(world, static_cast<double>(ringAt - now))) prefs.putLong64("ringAt", 0);
+  if (ringAt && !resumeAlarm(world, static_cast<double>(ringAt - now))) prefs.putLong64("ringAt", 0);
+  const int64_t handled = prefs.getLong64("handled", 0);
+  if (handled && forward) ringMissedAlarm(world, static_cast<double>(now - handled));
+  else if (!handled) alarmHandled();
   storedState = alarmClock.state;
 }
 
 static void rememberRing(int64_t now) {
   if (storedState == alarmClock.state) return;
   storedState = alarmClock.state;
+  if (storedState == AlarmState::Ringing) alarmHandled();
   const double seconds = alarmPending(world);
   prefs.putLong64("ringAt", seconds < 0 ? 0 : now + static_cast<int64_t>(seconds + 0.5));
 }
@@ -504,7 +511,8 @@ void loop() {
     world.alarm = &alarmClock;
     world.surprises = &surprises;
     world.timer = &timer;
-    resumeRing(tv.tv_sec);
+    world.weekday = local.tm_wday;
+    resumeRing(tv.tv_sec, !running || behind > 0);
     running = true;
   } else {
     for (; behind > 0; behind--) stepWorld(world);
