@@ -250,13 +250,13 @@
       for (let y = bottom - 4; y > top; y -= 6) rect(x - 5, y, 10, 1, C.ladder);
     }
 
-    function crane(w, x, y) { // cable, and what hangs from it: the top bar or just the hook ball
-      const working = w.phase === 'work', hook = y - 27;
-      if (w.holding || working) {
+    function crane(w, x, y) { // cable, and what hangs from it: pieces or just the hook ball
+      const onTop = w.phase === 'work' && y === L.DIGIT_Y, hook = y - 27; // at the top bar the slings hold it
+      if (w.load || onTop) {
         rect(x, 0, 1, Math.max(0, hook), PAL.G);
         rect(x - 1, hook, 3, 3, C.alert);
         for (let i = 0; i < 25; i++) for (const s of [-1, 1]) rect(x + s * (2 + Math.floor(i * 15 / 24)), hook + 2 + i, 1, 1, PAL.G); // slings
-        if (!working) bar(x, y + 5, false);
+        for (let i = 0; i < w.load; i++) bar(x, y + 5 + (i + (onTop ? 1 : 0)) * 12, false);
       } else {
         rect(x, 0, 1, Math.max(0, y), PAL.G);
         rect(x - 3, y, 7, 3, C.alert); rect(x - 2, y + 3, 5, 1, C.alert);
@@ -665,7 +665,7 @@
     for (let d = 0; d < 4; d++) {
       const crew = world.crews[d], climber = crew && crew.climber, rigger = crew && crew.rigger;
       for (let s = 0; s < 7; s++) {
-        const by = !s ? rigger : climber && crew.jobs[crew.job].seg === s ? climber : null; // who is working on it
+        const by = rigger && crew.craneJobs[crew.craneJob].seg === s ? rigger : climber && crew.jobs[crew.job].seg === s ? climber : null; // who is working on it
         const busy = !!by && by.phase === 'work';
         if (!(world.masks[d] >> s & 1) && !busy) continue;
         const g = L.SEGMENTS[s];

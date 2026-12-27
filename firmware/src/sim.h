@@ -30,6 +30,7 @@ struct Worker {
   int digit = 0;  // banger, sleeper
   double target = 160, check = 0;  // foreman
   bool lookUp = false;
+  int load = 0;         // rigger: pieces in the slings
   bool cake = false;    // guest with the trolley: cake or beer
   bool sooty = false;   // struck by lightning
   bool hidden = false;  // foreman: aboard the UFO
@@ -60,8 +61,10 @@ struct Crew {
   Job jobs[7];
   int jobCount = 0, job = 0;
   Worker* climber = nullptr;  // null once done
-  Worker* rigger = nullptr;   // comes by crane for the top bar; null if not needed or done
-  int craneDelay = 0;         // ticks before the crane worker sets off
+  Job craneJobs[3];
+  int craneJobCount = 0, craneJob = 0;
+  Worker* rigger = nullptr;   // comes by crane for the upper half; null if not needed or done
+  int craneDelay = 0, ladderDelay = 0;  // ticks before they set off
   Worker* carriers[7];
   int firstCarrier = 0, carrierCount = 0;  // waiting: [firstCarrier, carrierCount)
 };

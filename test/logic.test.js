@@ -26,25 +26,29 @@ test('every change completes on the exact tick the minute starts, all day', t =>
   t.diagnostic(`earliest start: ${longest.toFixed(1)}s before the minute`);
 });
 
-test('the top bar comes and goes by crane, never by ladder', () => {
-  let swaps = 0;
-  for (const [minute, digit] of [[600, 3], [601, 3], [603, 3], [604, 3], [1439, 1], [59, 1]]) { // 0-1, 1-2, 3-4, 4-5, 3-0, 0-1
-    const w = L.createWorld(minute * 60 + 1), before = w.masks[digit];
+test('the upper half is done by crane, the rest by ladder, and they keep out of each other\'s way', () => {
+  const UPPER = [0, 1, 5], seen = new Set();
+  for (let minute = 0; minute < 1440; minute++) {
+    const pairs = L.digitsOf(minute).map((d, i) => [i, d, L.digitsOf((minute + 1) % 1440)[i]]).filter(p => p[1] !== p[2]);
+    if (pairs.every(p => seen.has(p.join()))) continue;
+    pairs.forEach(p => seen.add(p.join()));
+    const w = L.createWorld(minute * 60 + 1);
     while (w.tick !== (minute + 1) % 1440 * MINUTE) {
+      const before = [...w.masks], crews = w.crews.map(c => c && { c, at: c.rigger && c.rigger.phase === 'work' ? c.craneJobs[c.craneJob].seg : -1 });
       L.step(w);
-      const crew = w.crews[digit];
-      if (crew) assert.ok(crew.jobs.every(j => j.seg !== 0));
-    }
-    const rigger = w.workers.find(x => x.role === 'rigger');
-    if ((before ^ w.masks[digit]) & 1) {
-      swaps++;
-      assert.equal(rigger.phase, 'hoist'); // finished on this very tick
-      assert.equal(rigger.holding, !(w.masks[digit] & 1)); // takes an old bar away
+      w.masks.forEach((mask, d) => {
+        for (const s of UPPER) if ((mask ^ before[d]) >> s & 1) assert.equal(crews[d].at, s);
+      });
+      for (const c of w.crews) if (c) {
+        assert.ok(c.jobs.every(j => !UPPER.includes(j.seg)) && c.craneJobs.every(j => UPPER.includes(j.seg)));
+        const r = c.rigger, l = c.climber;
+        if (r) assert.ok(r.load >= 0 && r.load <= 2);
+        if (r && l && Math.abs(r.x - l.x) < 12) assert.ok(l.y - 17 > r.y, `they bump into each other in minute ${minute}`);
+      }
     }
     for (let k = 0; k < 10 * L.TICKS; k++) L.step(w);
     assert.ok(!w.workers.some(x => x.role === 'rigger'));
   }
-  assert.ok(swaps >= 5);
   const w = L.createWorld(601 * 60); // clock set from ...1 to ...7: only the top bar is missing
   w.tick = 607 * MINUTE;
   for (let k = 0; k < 4 * L.TICKS; k++) L.step(w);

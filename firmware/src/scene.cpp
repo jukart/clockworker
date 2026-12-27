@@ -213,15 +213,15 @@ void ladder(int x, int height) {
 
 int roundOf(double v) { return static_cast<int>(std::floor(v + 0.5)); }
 
-void crane(const Worker& w, int x, int y) {  // cable, and what hangs from it: the top bar or just the hook ball
-  const bool working = w.phase == Phase::Work;
+void crane(const Worker& w, int x, int y) {  // cable, and what hangs from it: pieces or just the hook ball
+  const bool onTop = w.phase == Phase::Work && y == DIGIT_Y;  // at the top bar the slings hold it
   const int hook = y - 27;
-  if (w.holding || working) {
+  if (w.load || onTop) {
     rect(x, 0, 1, std::max(0, hook), Grey);
     rect(x - 1, hook, 3, 3, Yellow);
     for (int i = 0; i < 25; i++)  // slings
       for (int s : {-1, 1}) rect(x + s * (2 + i * 15 / 24), hook + 2 + i, 1, 1, Grey);
-    if (!working) bar(x, y + 5, false);
+    for (int i = 0; i < w.load; i++) bar(x, y + 5 + (i + (onTop ? 1 : 0)) * 12, false);
   } else {
     rect(x, 0, 1, std::max(0, y), Grey);
     rect(x - 3, y, 7, 3, Yellow);
@@ -866,7 +866,7 @@ void drawClock(const World& world, int seconds, const Date& date) {
       if (w.role == Role::Banger && w.digit == d && w.hop > 7) hit = -1;
     for (int s = 0; s < 7; s++) {
       const Worker* by = nullptr;  // who is working on it
-      if (crew.active && s == 0) by = crew.rigger;
+      if (crew.active && crew.rigger && crew.craneJobs[crew.craneJob].seg == s) by = crew.rigger;
       else if (crew.active && crew.climber && crew.jobs[crew.job].seg == s) by = crew.climber;
       const bool moving = by && by->phase == Phase::Work;
       if (!(world.masks[d] >> s & 1) && !moving) continue;

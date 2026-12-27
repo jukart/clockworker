@@ -17,9 +17,9 @@ Built and tested in the browser and in simulation. The firmware builds, but has 
 
 ## The crew
 
-- **Ladder workers** remove and fit the pieces, and reuse a removed piece in the same digit where they can.
+- **Ladder workers** do the middle and the lower half. They remove and fit the pieces, and reuse a removed piece in the same digit where they can.
 - **Carriers** bring missing pieces and take away spare ones.
-- **Crane worker** rides in on the hook to change the top bar.
+- **Crane worker** rides in on the hook and does the upper half: the top bar and the two upper side pieces. He swings from one to the next and reuses a piece where he can.
 - **Foreman** goes to the biggest job, watches, and ticks it off when it is done. In between he strolls around.
 
 ## Alarm

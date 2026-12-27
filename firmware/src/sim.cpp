@@ -54,21 +54,30 @@ Worker& addWorker(World& world, Role role, int side, double x) {
   return w;
 }
 
-// The ladder crew's jobs: all but the top bar, which comes and goes by crane.
+// Who does what, in this order. The ladder crew does the middle bar first, to be out of the way
+// when the crane worker comes down.
+constexpr uint8_t CRANE_SEGS[3] = {0, 1, 5}, LADDER_SEGS[4] = {6, 2, 3, 4};
+constexpr uint8_t UPPER = 1 << 0 | 1 << 1 | 1 << 5;
+
 // Alternate removals and additions so a removed piece is reused right away.
-int planJobs(uint8_t from, uint8_t to, Job* jobs) {
-  int n = 0, r = 1, a = 1;
+template <int N>
+int planJobs(uint8_t from, uint8_t to, const uint8_t (&segs)[N], Job* jobs) {
+  int n = 0, r = 0, a = 0;
   while (true) {
-    while (r < 7 && !((from & ~to) >> r & 1)) r++;
-    while (a < 7 && !((to & ~from) >> a & 1)) a++;
-    if (r == 7 && a == 7) return n;
-    if (r < 7) jobs[n++] = {static_cast<uint8_t>(r++), false};
-    if (a < 7) jobs[n++] = {static_cast<uint8_t>(a++), true};
+    while (r < N && !((from & ~to) >> segs[r] & 1)) r++;
+    while (a < N && !((to & ~from) >> segs[a] & 1)) a++;
+    if (r == N && a == N) return n;
+    if (r < N) jobs[n++] = {segs[r++], false};
+    if (a < N) jobs[n++] = {segs[a++], true};
   }
 }
 
-// craneDelay = ticks before the crane worker sets off, so that both finish together
-void startCrew(World& world, int digit, uint8_t goal, bool late, int craneDelay) {
+// Where the crane worker's feet are for a piece: on the top bar, or inside the digit next to a side piece.
+int craneX(int digit, int seg) { return DIGIT_X[digit] + SEGMENTS[seg].ladder; }
+int craneY(int seg) { return seg == 0 ? DIGIT_Y : DIGIT_Y + SEGMENTS[seg].cy + 12; }
+
+// Delays = ticks before the crane worker and the ladder crew set off, so that both finish together
+void startCrew(World& world, int digit, uint8_t goal, bool late, int craneDelay, int ladderDelay) {
   Crew& crew = world.crews[digit];
   crew = Crew();
   crew.active = true;
@@ -76,15 +85,21 @@ void startCrew(World& world, int digit, uint8_t goal, bool late, int craneDelay)
   crew.digit = digit;
   crew.goal = goal;
   crew.side = digit < 2 ? -1 : 1;
-  crew.jobCount = planJobs(world.masks[digit], goal, crew.jobs);
+  crew.jobCount = planJobs(world.masks[digit], goal, LADDER_SEGS, crew.jobs);
+  crew.craneJobCount = planJobs(world.masks[digit], goal, CRANE_SEGS, crew.craneJobs);
   const double edge = edgeOf(crew.side);
   crew.craneDelay = craneDelay;
+  crew.ladderDelay = ladderDelay;
   if (crew.jobCount) crew.climber = &addWorker(world, Role::Climber, crew.side, edge);
-  if ((world.masks[digit] ^ goal) & 1) {
-    Worker& r = addWorker(world, Role::Rigger, crew.side, DIGIT_X[digit] + SEGMENTS[0].cx);
+  if (crew.craneJobCount) {
+    Worker& r = addWorker(world, Role::Rigger, crew.side, craneX(digit, crew.craneJobs[0].seg));
     r.y = CRANE_TOP;
     r.phase = Phase::Lower;
-    r.holding = goal & 1;  // brings the new bar along
+    int have = 0;  // he brings all pieces that he cannot reuse
+    for (int i = 0; i < crew.craneJobCount; i++) {
+      have += crew.craneJobs[i].add ? -1 : 1;
+      r.load = std::max(r.load, -have);
+    }
     crew.rigger = &r;
   }
 
@@ -139,22 +154,31 @@ void nextJob(Crew& crew) {
   finishCrew(crew);
 }
 
-// Rides down on the crane hook, swaps the top bar and is pulled up again.
+// Rides down on the crane hook, does the upper half and is pulled up again.
 void stepRigger(World& world, Crew& crew, double dt) {
   Worker& w = *crew.rigger;
   if (crew.craneDelay > 0) {
     crew.craneDelay--;
     return;
   }
-  if (w.phase == Phase::Lower) {
-    w.y = approach(w.y, DIGIT_Y, CRANE * dt);
-    if (w.y == DIGIT_Y) w.phase = Phase::Work;
+  const Job job = crew.craneJobs[crew.craneJob];
+  if (w.phase == Phase::Lower) {  // down, or across to the next piece
+    const int x = craneX(crew.digit, job.seg), y = craneY(job.seg);
+    w.x = approach(w.x, x, CRANE * dt);
+    w.y = approach(w.y, y, CRANE * dt);
+    if (w.x != x || w.y != y) return;
+    w.phase = Phase::Work;
+    w.timer = 0;
+    if (SEGMENTS[job.seg].vertical) w.dir = SEGMENTS[job.seg].cx < 27 ? -1 : 1;
+    if (job.add) w.load--;
     return;
   }
   w.timer += dt;
   if (w.timer < WORK_TIME) return;
-  world.masks[crew.digit] ^= 1;
-  w.holding = !w.holding;
+  world.masks[crew.digit] ^= 1 << job.seg;
+  if (!job.add) w.load++;
+  w.phase = Phase::Lower;
+  if (++crew.craneJob < crew.craneJobCount) return;
   w.phase = Phase::Hoist;
   crew.rigger = nullptr;
   finishCrew(crew);
@@ -222,6 +246,10 @@ void stepCrew(World& world, Crew& crew) {
   const double dt = crew.late ? DT * HURRY : DT;
   if (crew.rigger) stepRigger(world, crew, dt);
   if (!crew.climber) return;
+  if (crew.ladderDelay > 0) {
+    crew.ladderDelay--;
+    return;
+  }
   const int ladderX = DIGIT_X[crew.digit] + SEGMENTS[crew.jobs[crew.job].seg].ladder;
   for (int i = crew.firstCarrier; i < crew.carrierCount; i++) {
     Worker& c = *crew.carriers[i];
@@ -232,24 +260,26 @@ void stepCrew(World& world, Crew& crew) {
 }
 
 // Ticks from a crew's start until its last piece is on or off the wall, by dry run.
-// The crane is quicker than the ladder, so it waits for the difference.
-struct Lead { uint16_t ticks, craneDelay; };
+// Whoever is quicker, crane or ladder, waits for the difference.
+struct Lead { uint16_t ticks, craneDelay, ladderDelay; };
 Lead planLead(int digit, uint8_t from, uint8_t to) {
-  if (from == to) return {0, 0};
+  if (from == to) return {0, 0, 0};
   static std::unordered_map<uint32_t, Lead> cache;
   const uint32_t key = digit << 14 | from << 7 | to;
   const auto hit = cache.find(key);
   if (hit != cache.end()) return hit->second;
   World scratch;
   scratch.masks[digit] = from;
-  startCrew(scratch, digit, to, false, 0);
-  int n = 0, craneDone = 0;
+  startCrew(scratch, digit, to, false, 0, 0);
+  int n = 0, craneDone = 0, ladderDone = 0;
   while (scratch.masks[digit] != to) {
     stepCrew(scratch, scratch.crews[digit]);
     n++;
-    if (!craneDone && !((scratch.masks[digit] ^ to) & 1)) craneDone = n;
+    const int open = scratch.masks[digit] ^ to;
+    if (!craneDone && !(open & UPPER)) craneDone = n;
+    if (!ladderDone && !(open & ~UPPER)) ladderDone = n;
   }
-  const Lead lead = {static_cast<uint16_t>(n), static_cast<uint16_t>(n - craneDone)};
+  const Lead lead = {static_cast<uint16_t>(n), static_cast<uint16_t>(n - craneDone), static_cast<uint16_t>(n - ladderDone)};
   cache[key] = lead;
   return lead;
 }
@@ -623,7 +653,8 @@ void stepCat(World& world, double dt) {
   const Crew& crew = world.crews[s.digit];
   const bool calm = s.phase == ScenePhase::Walk || s.phase == ScenePhase::Perch || s.phase == ScenePhase::Sleep ||
                     s.phase == ScenePhase::Awake;
-  const bool noise = isRinging(world) || (crew.active && (!crew.climber || crew.job > 0 || crew.climber->phase != Phase::Shift));
+  const bool noise = isRinging(world) || (crew.active &&
+      ((crew.rigger ? crew.rigger->y > CRANE_TOP : !crew.climber) || (crew.climber && (crew.job > 0 || crew.climber->phase != Phase::Shift))));
   if (calm && (noise || !(world.masks[s.digit] & 1))) {
     if (s.helper) s.helper->phase = Phase::Leave;
     s.helper = nullptr;
@@ -849,7 +880,7 @@ void stepForeman(World& world, Worker& w, int site, const int next[4], double dt
       if (crew.job < crew.jobCount) seg = crew.jobs[crew.job].seg;
     } else {
       Job plan[7];
-      if (planJobs(world.masks[site], goal, plan)) seg = plan[0].seg;
+      if (planJobs(world.masks[site], goal, LADDER_SEGS, plan)) seg = plan[0].seg;
     }
     const int side = site < 2 ? -1 : 1;
     if (walkTo(w, DIGIT_X[site] + SEGMENTS[seg].ladder - side * 26, dt)) {
@@ -1093,11 +1124,11 @@ void stepWorld(World& world) {
     if (!world.crews[d].active) {
       const uint8_t have = world.masks[d], current = DIGIT_MASK[now[d]], coming = DIGIT_MASK[next[d]];
       if (have != current) {
-        startCrew(world, d, current, true, 0);  // the clock was changed: repair at once
+        startCrew(world, d, current, true, 0, 0);  // the clock was changed: repair at once
       } else if (have != coming) {
         const Lead lead = planLead(d, have, coming);
         const bool late = ticksLeft < lead.ticks;
-        if (ticksLeft <= lead.ticks) startCrew(world, d, coming, late, late ? 0 : lead.craneDelay);
+        if (ticksLeft <= lead.ticks) startCrew(world, d, coming, late, late ? 0 : lead.craneDelay, late ? 0 : lead.ladderDelay);
       }
     }
     if (world.crews[d].active) stepCrew(world, world.crews[d]);

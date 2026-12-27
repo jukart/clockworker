@@ -40,11 +40,14 @@
     { cx: 27, cy: 53,  vertical: false, ladder: 27 }, // g
   ];
 
-  // The ladder crew's jobs: all but the top bar, which comes and goes by crane.
+  // Who does what, in this order. The ladder crew does the middle bar first, to be out of the way
+  // when the crane worker comes down.
+  const CRANE_SEGS = [0, 1, 5], LADDER_SEGS = [6, 2, 3, 4];
+
   // Alternate removals and additions so a removed piece is reused right away.
-  function planJobs(from, to) {
+  function planJobs(from, to, segs) {
     const removes = [], adds = [], jobs = [];
-    for (let s = 1; s < 7; s++) {
+    for (const s of segs) {
       const had = from >> s & 1, wants = to >> s & 1;
       if (had && !wants) removes.push({ seg: s, add: false });
       if (!had && wants) adds.push({ seg: s, add: true });
@@ -102,21 +105,24 @@
     return world.seed / 65536;
   }
 
-  // craneDelay = ticks before the crane worker sets off, so that both finish together
-  function startCrew(world, digit, goal, late, craneDelay) {
+  // Delays = ticks before the crane worker and the ladder crew set off, so that both finish together
+  function startCrew(world, digit, goal, late, craneDelay, ladderDelay) {
     const side = digit < 2 ? -1 : 1; // which edge this crew uses
     const edge = side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN;
-    const jobs = planJobs(world.masks[digit], goal);
-    const crew = { digit, goal, late, jobs, job: 0, side, climber: null, carriers: [], rigger: null, craneDelay };
+    const jobs = planJobs(world.masks[digit], goal, LADDER_SEGS), craneJobs = planJobs(world.masks[digit], goal, CRANE_SEGS);
+    const crew = { digit, goal, late, jobs, job: 0, side, climber: null, carriers: [], ladderDelay,
+                   craneJobs, craneJob: 0, rigger: null, craneDelay };
     if (jobs.length) {
       crew.climber = makeWorker('climber', side, edge);
       world.workers.push(crew.climber);
     }
-    if ((world.masks[digit] ^ goal) & 1) {
-      const r = crew.rigger = makeWorker('rigger', side, DIGIT_X[digit] + SEGMENTS[0].cx);
+    if (craneJobs.length) {
+      const r = crew.rigger = makeWorker('rigger', side, craneSpot(digit, craneJobs[0].seg).x);
       r.y = CRANE_TOP;
       r.phase = 'lower';
-      r.holding = !!(goal & 1); // brings the new bar along
+      r.load = 0; // pieces in his slings; he brings all those that he cannot reuse
+      let have = 0;
+      for (const j of craneJobs) { have += j.add ? -1 : 1; r.load = Math.max(r.load, -have); }
       world.workers.push(r);
     }
 
@@ -132,6 +138,11 @@
       world.workers.push(c);
     }
     world.crews[digit] = crew;
+  }
+
+  // Where the crane worker's feet are for a piece: on the top bar, or inside the digit next to a side piece.
+  function craneSpot(digit, s) {
+    return { x: DIGIT_X[digit] + SEGMENTS[s].ladder, y: s === 0 ? DIGIT_Y : DIGIT_Y + SEGMENTS[s].cy + 12 };
   }
 
   function walkTo(w, x, dt) {
@@ -219,19 +230,27 @@
     if (!crew.climber && !crew.rigger) world.crews[crew.digit] = null;
   }
 
-  // Rides down on the crane hook, swaps the top bar and is pulled up again.
+  // Rides down on the crane hook, does the upper half and is pulled up again.
   function stepRigger(world, crew, dt) {
     const w = crew.rigger;
     if (crew.craneDelay > 0) { crew.craneDelay--; return; }
-    if (w.phase === 'lower') {
-      w.y = approach(w.y, DIGIT_Y, CRANE * dt);
-      if (w.y === DIGIT_Y) w.phase = 'work';
+    const job = crew.craneJobs[crew.craneJob], spot = craneSpot(crew.digit, job.seg);
+    if (w.phase === 'lower') { // down, or across to the next piece
+      w.x = approach(w.x, spot.x, CRANE * dt);
+      w.y = approach(w.y, spot.y, CRANE * dt);
+      if (w.x !== spot.x || w.y !== spot.y) return;
+      w.phase = 'work';
+      w.timer = 0;
+      if (SEGMENTS[job.seg].vertical) w.dir = SEGMENTS[job.seg].cx < 27 ? -1 : 1;
+      if (job.add) w.load--;
       return;
     }
     w.timer += dt;
     if (w.timer < WORK_TIME) return;
-    world.masks[crew.digit] ^= 1;
-    w.holding = !w.holding;
+    world.masks[crew.digit] ^= 1 << job.seg;
+    if (!job.add) w.load++;
+    w.phase = 'lower';
+    if (++crew.craneJob < crew.craneJobs.length) return;
     w.phase = 'hoist';
     crew.rigger = null;
     finishCrew(world, crew);
@@ -241,6 +260,7 @@
     const dt = crew.late ? DT * HURRY : DT;
     if (crew.rigger) stepRigger(world, crew, dt);
     if (!crew.climber) return;
+    if (crew.ladderDelay > 0) { crew.ladderDelay--; return; }
     const ladderX = DIGIT_X[crew.digit] + SEGMENTS[crew.jobs[crew.job].seg].ladder;
     crew.carriers.forEach((c, i) => {
       c.ready = walkTo(c, ladderX + crew.side * (26 + crew.gap * i), dt);
@@ -251,22 +271,25 @@
 
   // Ticks from a crew's start until its last piece is on or off the wall.
   // Found by a dry run, which is exact because the simulation is deterministic.
-  // The crane is quicker than the ladder, so it waits for the difference.
+  // Whoever is quicker, crane or ladder, waits for the difference.
   const leadCache = {};
-  function planLead(digit, from, to) { // { ticks, craneDelay }
-    if (from === to) return { ticks: 0, craneDelay: 0 };
+  function planLead(digit, from, to) { // { ticks, craneDelay, ladderDelay }
+    if (from === to) return { ticks: 0, craneDelay: 0, ladderDelay: 0 };
     const key = digit + ':' + from + ':' + to;
     if (!leadCache[key]) {
       const scratch = { masks: [0, 0, 0, 0], crews: [null, null, null, null], workers: [] };
       scratch.masks[digit] = from;
-      startCrew(scratch, digit, to, false, 0);
-      let n = 0, craneDone = 0;
+      startCrew(scratch, digit, to, false, 0, 0);
+      const upper = CRANE_SEGS.reduce((mask, s) => mask | 1 << s, 0);
+      let n = 0, craneDone = 0, ladderDone = 0;
       while (scratch.masks[digit] !== to) {
         stepCrew(scratch, scratch.crews[digit]);
         n++;
-        if (!craneDone && !((scratch.masks[digit] ^ to) & 1)) craneDone = n;
+        const open = scratch.masks[digit] ^ to;
+        if (!craneDone && !(open & upper)) craneDone = n;
+        if (!ladderDone && !(open & ~upper)) ladderDone = n;
       }
-      leadCache[key] = { ticks: n, craneDelay: n - craneDone };
+      leadCache[key] = { ticks: n, craneDelay: n - craneDone, ladderDelay: n - ladderDone };
     }
     return leadCache[key];
   }
@@ -706,7 +729,8 @@
 
     const crew = world.crews[s.digit];
     const calm = s.phase === 'walk' || s.phase === 'perch' || s.phase === 'sleep' || s.phase === 'awake';
-    const noise = ringing(world) || (crew && (!crew.climber || crew.job > 0 || crew.climber.phase !== 'shift'));
+    const noise = ringing(world) || (crew &&
+      ((crew.rigger ? crew.rigger.y > CRANE_TOP : !crew.climber) || (crew.climber && (crew.job > 0 || crew.climber.phase !== 'shift'))));
     if (calm && (noise || !(world.masks[s.digit] & 1))) {
       if (s.helper) { s.helper.phase = 'leave'; s.helper = null; }
       go(s.y === FLOOR_Y ? 'run' : 'startled');
@@ -906,7 +930,7 @@
       const crew = world.crews[site];
       const goal = DIGIT_MASK[next[site]];
       if (!crew && world.masks[site] === goal) return;
-      const job = crew ? crew.jobs[crew.job] : planJobs(world.masks[site], goal)[0];
+      const job = crew ? crew.jobs[crew.job] : planJobs(world.masks[site], goal, LADDER_SEGS)[0];
       const side = site < 2 ? -1 : 1;
       const ladderX = DIGIT_X[site] + SEGMENTS[job ? job.seg : 0].ladder;
       if (walkTo(w, ladderX - side * 26, dt)) { // across the ladder from the carriers
@@ -964,10 +988,10 @@
       if (!world.crews[d]) {
         const have = world.masks[d], current = DIGIT_MASK[now[d]], coming = DIGIT_MASK[next[d]];
         if (have !== current) {
-          startCrew(world, d, current, true, 0); // the clock was changed: repair at once
+          startCrew(world, d, current, true, 0, 0); // the clock was changed: repair at once
         } else if (have !== coming) {
           const lead = planLead(d, have, coming), late = ticksLeft < lead.ticks;
-          if (ticksLeft <= lead.ticks) startCrew(world, d, coming, late, late ? 0 : lead.craneDelay);
+          if (ticksLeft <= lead.ticks) startCrew(world, d, coming, late, late ? 0 : lead.craneDelay, late ? 0 : lead.ladderDelay);
         }
       }
       if (world.crews[d]) stepCrew(world, world.crews[d]);
