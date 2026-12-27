@@ -1,0 +1,990 @@
+// Clockworker simulation: no DOM, no drawing, no wall clock. Ports to C++ as-is.
+// Coordinates are pixels on a 320x240 display; a worker's (x, y) is centre/feet.
+(function (root) {
+  'use strict';
+
+  const SCREEN_W = 320, FLOOR_Y = 222, OFFSCREEN = 30;
+  const DIGIT_X = [22, 86, 180, 244], DIGIT_Y = 85; // each 54x107
+  const WALK = 55, CLIMB = 50, EXTEND = 170, CRANE = 40; // px/s
+  const WORK_TIME = 0.8, PASS_TIME = 0.35;        // s
+  const HURRY = 1.8;                              // speed-up for a crew that is behind the clock
+  const EARLY = 4, CHECK_TIME = 1.6;              // s: foreman's head start, and ticking off the job
+  const CRANE_TOP = -12;                          // feet of a crane worker who is out of sight
+  const TICKS = 60, DT = 1 / TICKS;               // fixed simulation rate, ticks per second
+  const MINUTE = 60 * TICKS, DAY = 1440 * MINUTE;
+
+  const SNOOZE = 5 * MINUTE, RING_MAX = 5 * MINUTE; // ticks
+  const WAKE = 5 * MINUTE;                          // the gentle wake-up starts this long before the alarm
+  const SLEEPERS = [                                // who shuffles in, in this order, and where they stand
+    { digit: 1, x: 152 }, { digit: 2, x: 168 }, { digit: 0, x: 12 }, { digit: 3, x: 308 },
+  ];
+  const HOP = 32;                                   // ticks per jump while ringing
+
+  // Alarm tune: Hz per 8-tick step, 0 = silence, WHISTLE = the foreman's whistle
+  const NOTE_TICKS = 8, WHISTLE = -1;
+  const TUNE = [
+    523, 0, 659, 0, 784, 0, 1047, 1047, 0, 784, 0, 1047, 0, 0, 0, 0,
+    587, 0, 698, 0, 880, 0, 1175, 1175, 0, -1, -1, -1, -1, 0, 0, 0,
+  ];
+
+  // bit 0..6 = segments a..g
+  const DIGIT_MASK = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
+  // centre relative to digit origin, orientation, and where the ladder stands
+  const SEGMENTS = [
+    { cx: 27, cy: 5,   vertical: false, ladder: 27 }, // a
+    { cx: 49, cy: 29,  vertical: true,  ladder: 36 }, // b
+    { cx: 49, cy: 77,  vertical: true,  ladder: 36 }, // c
+    { cx: 27, cy: 101, vertical: false, ladder: 27 }, // d
+    { cx: 5,  cy: 77,  vertical: true,  ladder: 18 }, // e
+    { cx: 5,  cy: 29,  vertical: true,  ladder: 18 }, // f
+    { cx: 27, cy: 53,  vertical: false, ladder: 27 }, // g
+  ];
+
+  // The ladder crew's jobs: all but the top bar, which comes and goes by crane.
+  // Alternate removals and additions so a removed piece is reused right away.
+  function planJobs(from, to) {
+    const removes = [], adds = [], jobs = [];
+    for (let s = 1; s < 7; s++) {
+      const had = from >> s & 1, wants = to >> s & 1;
+      if (had && !wants) removes.push({ seg: s, add: false });
+      if (!had && wants) adds.push({ seg: s, add: true });
+    }
+    while (removes.length || adds.length) {
+      if (removes.length) jobs.push(removes.shift());
+      if (adds.length) jobs.push(adds.shift());
+    }
+    return jobs;
+  }
+
+  function digitsOf(minutes) {
+    const h = Math.floor(minutes / 60), m = minutes % 60;
+    return [Math.floor(h / 10), h % 10, Math.floor(m / 10), m % 10];
+  }
+
+  function approach(value, target, step) {
+    return value < target ? Math.min(target, value + step) : Math.max(target, value - step);
+  }
+
+  function makeWorker(role, side, x) {
+    return { role, side, x, y: FLOOR_Y, dir: -side, phase: 'shift', timer: 0,
+             moving: false, holding: false, ladder: 0, hasLadder: role === 'climber', anim: 0 };
+  }
+
+  // World at a given second of the day, with any work in progress already under way.
+  function createWorld(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const foreman = makeWorker('foreman', -1, 160);
+    foreman.target = 160;
+    foreman.lookUp = false;
+    foreman.hidden = false; // aboard the UFO
+    foreman.dizzy = 0; // seconds left with his helmet on backwards
+    foreman.check = 0; // seconds left of ticking off a finished change
+    const world = {
+      tick: minutes * MINUTE,                           // time of day
+      weekday: 1,                                       // 0-6 from Sunday; set it for a repeating alarm
+      masks: digitsOf(minutes).map(d => DIGIT_MASK[d]), // what is physically on the wall
+      crews: [null, null, null, null],
+      workers: [foreman],
+      alarm: null, // attach one from createAlarm()
+      weather: null,
+      surprises: null, // attach some from createSurprises()
+      scene: null,     // the surprise being played
+      seed: 7,
+    };
+    const end = Math.floor(seconds * TICKS);
+    while (world.tick < end) step(world);
+    return world;
+  }
+
+  function random(world) { // small LCG, 0..1
+    world.seed = (world.seed * 1103 + 12345) % 65536;
+    return world.seed / 65536;
+  }
+
+  // craneDelay = ticks before the crane worker sets off, so that both finish together
+  function startCrew(world, digit, goal, late, craneDelay) {
+    const side = digit < 2 ? -1 : 1; // which edge this crew uses
+    const edge = side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN;
+    const jobs = planJobs(world.masks[digit], goal);
+    const crew = { digit, goal, late, jobs, job: 0, side, climber: null, carriers: [], rigger: null, craneDelay };
+    if (jobs.length) {
+      crew.climber = makeWorker('climber', side, edge);
+      world.workers.push(crew.climber);
+    }
+    if ((world.masks[digit] ^ goal) & 1) {
+      const r = crew.rigger = makeWorker('rigger', side, DIGIT_X[digit] + SEGMENTS[0].cx);
+      r.y = CRANE_TOP;
+      r.phase = 'lower';
+      r.holding = !!(goal & 1); // brings the new bar along
+      world.workers.push(r);
+    }
+
+    // One carrier for every piece that cannot be reused inside this digit.
+    let net = 0;
+    for (const j of jobs) net += j.add ? 1 : -1;
+    crew.gap = net > 0 ? 46 : 20; // room for the pieces held overhead
+    for (let i = 0; i < Math.abs(net); i++) {
+      const c = makeWorker('carrier', side, edge + side * crew.gap * (i + 1));
+      c.holding = net > 0;
+      c.phase = 'queue';
+      crew.carriers.push(c);
+      world.workers.push(c);
+    }
+    world.crews[digit] = crew;
+  }
+
+  function walkTo(w, x, dt) {
+    if (w.x === x) return true;
+    w.dir = x < w.x ? -1 : 1;
+    w.x = approach(w.x, x, WALK * dt);
+    w.moving = true;
+    return w.x === x;
+  }
+
+  function passPiece(crew, dt) { // true once the piece has changed hands
+    const w = crew.climber, c = crew.carriers[0];
+    w.dir = crew.side;
+    if (!c.ready) return false;
+    w.timer += dt;
+    if (w.timer < PASS_TIME) return false;
+    w.timer = 0;
+    w.holding = !w.holding;
+    c.holding = !c.holding;
+    c.phase = 'leave';
+    crew.carriers.shift();
+    return true;
+  }
+
+  function stepClimber(world, crew, dt) {
+    const w = crew.climber, job = crew.jobs[crew.job];
+    const seg = SEGMENTS[job.seg], left = DIGIT_X[crew.digit];
+    const footY = DIGIT_Y + seg.cy + 12;
+
+    switch (w.phase) {
+      case 'shift':
+        if (walkTo(w, left + seg.ladder, dt)) w.phase = job.add && !w.holding ? 'fetch' : 'extend';
+        break;
+      case 'fetch':
+        if (passPiece(crew, dt)) w.phase = 'extend';
+        break;
+      case 'extend': {
+        const full = FLOOR_Y - footY + 14;
+        w.ladder = approach(w.ladder, full, EXTEND * dt);
+        if (w.ladder === full) w.phase = 'up';
+        break;
+      }
+      case 'up':
+        w.moving = true;
+        w.y = approach(w.y, footY, CLIMB * dt);
+        if (w.y === footY) { w.phase = 'work'; w.timer = 0; }
+        break;
+      case 'work':
+        if (seg.vertical) w.dir = seg.cx < 27 ? -1 : 1;
+        w.timer += dt;
+        if (w.timer < WORK_TIME) break;
+        world.masks[crew.digit] ^= 1 << job.seg;
+        w.holding = !job.add;
+        w.timer = 0;
+        w.phase = 'down';
+        break;
+      case 'down':
+        w.moving = true;
+        w.y = approach(w.y, FLOOR_Y, CLIMB * dt);
+        if (w.y === FLOOR_Y) w.phase = 'collapse';
+        break;
+      case 'collapse': {
+        w.ladder = approach(w.ladder, 0, EXTEND * dt);
+        if (w.ladder > 0) break;
+        const next = crew.jobs[crew.job + 1];
+        if (w.holding && !(next && next.add)) w.phase = 'handoff';
+        else nextJob(world, crew);
+        break;
+      }
+      case 'handoff':
+        if (passPiece(crew, dt)) nextJob(world, crew);
+        break;
+    }
+  }
+
+  function nextJob(world, crew) {
+    crew.job++;
+    if (crew.job < crew.jobs.length) { crew.climber.phase = 'shift'; return; }
+    crew.climber.phase = 'leave';
+    crew.climber = null;
+    finishCrew(world, crew);
+  }
+
+  function finishCrew(world, crew) {
+    if (!crew.climber && !crew.rigger) world.crews[crew.digit] = null;
+  }
+
+  // Rides down on the crane hook, swaps the top bar and is pulled up again.
+  function stepRigger(world, crew, dt) {
+    const w = crew.rigger;
+    if (crew.craneDelay > 0) { crew.craneDelay--; return; }
+    if (w.phase === 'lower') {
+      w.y = approach(w.y, DIGIT_Y, CRANE * dt);
+      if (w.y === DIGIT_Y) w.phase = 'work';
+      return;
+    }
+    w.timer += dt;
+    if (w.timer < WORK_TIME) return;
+    world.masks[crew.digit] ^= 1;
+    w.holding = !w.holding;
+    w.phase = 'hoist';
+    crew.rigger = null;
+    finishCrew(world, crew);
+  }
+
+  function stepCrew(world, crew) {
+    const dt = crew.late ? DT * HURRY : DT;
+    if (crew.rigger) stepRigger(world, crew, dt);
+    if (!crew.climber) return;
+    const ladderX = DIGIT_X[crew.digit] + SEGMENTS[crew.jobs[crew.job].seg].ladder;
+    crew.carriers.forEach((c, i) => {
+      c.ready = walkTo(c, ladderX + crew.side * (26 + crew.gap * i), dt);
+      if (c.ready) c.dir = -crew.side;
+    });
+    stepClimber(world, crew, dt);
+  }
+
+  // Ticks from a crew's start until its last piece is on or off the wall.
+  // Found by a dry run, which is exact because the simulation is deterministic.
+  // The crane is quicker than the ladder, so it waits for the difference.
+  const leadCache = {};
+  function planLead(digit, from, to) { // { ticks, craneDelay }
+    if (from === to) return { ticks: 0, craneDelay: 0 };
+    const key = digit + ':' + from + ':' + to;
+    if (!leadCache[key]) {
+      const scratch = { masks: [0, 0, 0, 0], crews: [null, null, null, null], workers: [] };
+      scratch.masks[digit] = from;
+      startCrew(scratch, digit, to, false, 0);
+      let n = 0, craneDone = 0;
+      while (scratch.masks[digit] !== to) {
+        stepCrew(scratch, scratch.crews[digit]);
+        n++;
+        if (!craneDone && !((scratch.masks[digit] ^ to) & 1)) craneDone = n;
+      }
+      leadCache[key] = { ticks: n, craneDelay: n - craneDone };
+    }
+    return leadCache[key];
+  }
+  const leadTicks = (digit, from, to) => planLead(digit, from, to).ticks;
+
+  // Seconds before the end of this minute at which the first crew sets off.
+  function leadSeconds(minutes) {
+    const now = digitsOf(minutes), next = digitsOf((minutes + 1) % 1440);
+    return Math.max(...now.map((d, i) => leadTicks(i, DIGIT_MASK[d], DIGIT_MASK[next[i]]))) / TICKS;
+  }
+
+  // --- Alarm. A one-time alarm is used up by ringing; snoozing still works. state: 'idle', 'ringing' or 'snoozed' ---
+  // repeat: which days it rings on
+  const ONCE = 0, DAILY = 1, WEEKDAYS = 2, WEEKEND = 3;
+  function createAlarm(minute, enabled, repeat = ONCE) {
+    return { minute, enabled, repeat, state: 'idle', ticks: 0, until: 0 }; // ticks = ringing for, until = snooze end
+  }
+
+  function ringsOn(alarm, weekday) { // weekday = 0-6 from Sunday
+    const weekend = weekday === 0 || weekday === 6;
+    return alarm.repeat === WEEKDAYS ? !weekend : alarm.repeat === WEEKEND ? weekend : true;
+  }
+
+  // True if the alarm is on and will ring within the next 24 hours.
+  function ringsSoon(world) {
+    const a = world.alarm, tomorrow = world.tick > a.minute * MINUTE;
+    return a.enabled && ringsOn(a, (world.weekday + (tomorrow ? 1 : 0)) % 7);
+  }
+
+  const untilAlarm = world => (world.alarm.minute * MINUTE - world.tick + DAY) % DAY; // ticks
+
+  // True during the last minutes before the alarm.
+  function waking(world) {
+    return !!world.alarm && world.alarm.state === 'idle' && ringsSoon(world) && untilAlarm(world) <= WAKE;
+  }
+
+  // 0..1: how far the screen has come from its night to its day brightness.
+  function wakeLevel(world) {
+    if (world.alarm && world.alarm.state !== 'idle') return 1;
+    return waking(world) ? 1 - untilAlarm(world) / WAKE : 0;
+  }
+
+  // One sleepy worker a minute comes in with a cup of coffee.
+  function stepWake(world) {
+    if (!waking(world)) {
+      for (const w of world.workers) if (w.role === 'sleeper') w.phase = 'leave';
+      return;
+    }
+    SLEEPERS.forEach(({ digit, x }, i) => {
+      if (untilAlarm(world) > WAKE - (i * 60 + 5) * TICKS) return;
+      if (world.workers.some(w => w.role === 'sleeper' && w.digit === digit && w.phase !== 'leave')) return;
+      const w = addHelper(world, 'sleeper', digit < 2 ? -1 : 1, x);
+      w.digit = digit;
+    });
+  }
+
+  function startRinging(world) {
+    world.alarm.state = 'ringing';
+    if (world.alarm.repeat === ONCE) world.alarm.enabled = false;
+    world.alarm.ticks = 0;
+    for (let d = 0; d < 4; d++) { // one extra worker per digit to bang on it: wide awake now, or a new one
+      const side = d < 2 ? -1 : 1;
+      const sleeper = world.workers.find(x => x.role === 'sleeper' && x.digit === d && x.phase !== 'leave');
+      if (sleeper) { sleeper.role = 'banger'; sleeper.hop = 0; continue; }
+      const w = makeWorker('banger', side, side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN);
+      w.digit = d;
+      w.hop = 0;
+      world.workers.push(w);
+    }
+  }
+
+  function stopRinging(world, state) {
+    world.alarm.state = state;
+    for (const w of world.workers) if (w.role === 'banger') { w.phase = 'leave'; w.hop = 0; }
+  }
+
+  function snoozeAlarm(world) {
+    if (world.alarm.state !== 'ringing') return;
+    world.alarm.until = (world.tick + SNOOZE) % DAY;
+    stopRinging(world, 'snoozed');
+  }
+
+  function dismissAlarm(world) { stopRinging(world, 'idle'); }
+
+  function stepAlarm(world) {
+    const a = world.alarm;
+    if (!a) return;
+    if (a.state === 'ringing' && ++a.ticks >= RING_MAX) dismissAlarm(world);
+    const due = a.enabled && world.tick === a.minute * MINUTE && ringsOn(a, world.weekday);
+    const again = a.state === 'snoozed' && world.tick === a.until;
+    if (a.state !== 'ringing' && (due || again)) startRinging(world);
+  }
+
+  // Frequency to play right now in Hz, 0 for silence.
+  function alarmTone(world) {
+    const a = world.alarm;
+    if (!a || a.state !== 'ringing') return 0;
+    const note = TUNE[Math.floor(a.ticks / NOTE_TICKS) % TUNE.length];
+    return note === WHISTLE ? (a.ticks % 4 < 2 ? 2350 : 2100) : note;
+  }
+
+  // 0..1, swelling over the first 20 seconds.
+  function alarmVolume(world) { return Math.min(1, 0.2 + world.alarm.ticks / (25 * TICKS)); }
+
+  function stepBanger(world, w, dt) {
+    if (!walkTo(w, DIGIT_X[w.digit] + 27, dt * 1.6)) return;
+    const p = ((world.alarm.ticks + (w.digit % 2) * HOP / 2) % HOP) / HOP;
+    w.hop = 8 * 4 * p * (1 - p); // px above the floor; peaks as the hammer hits
+  }
+
+  // --- Surprises: rare scenes for the quiet part of a minute. They never touch the digits. ---
+  const HOUR = 60 * MINUTE;
+  const BREAK = { stand: 84, walk: 4, call: 1.2, lower: 4, eat: 12, warn: 1.6, raise: 2.4 }; // px, then s
+  const BEAM_Y = 207, BEAM_TOP = -20;               // where the beam hangs, and out of sight
+  const SCENES = ['break', 'cat', 'night', 'ufo'];  // in this order, over and over
+  const GAGS = ['drop', 'doze', 'dance', 'rain'];   // small ones, more often, also in turn
+  const TREATS = ['beer', 'cake'];                  // on certain days, on the hour
+  const GAG_ROOM = { beer: 17, cake: 17, drop: 8, doze: 19, dance: 14, rain: 14 }; // s
+  const COLON_TOP = DIGIT_Y + SEGMENTS[2].cy - 5;   // the lower dot makes a good seat
+  const OUCH = 2.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, BRING = 3, TOAST = 4, TREAT = 8; // s
+  const NIGHT = { flicker: 1.2, search: 3, kick: 3.3, relight: 2.2, room: 14 }; // s
+  const UFO = { far: 24, hover: 65, hatch: 78, fall: FLOOR_Y - 40, tow: 45,     // px, px/s
+                fly: 2, off: 1.6, room: 11, backRoom: 9, dizzy: 45 };           // s
+  const CAT_ROOM = 14;                              // s a cat needs to get up there in peace
+  const NAP_MIN = 10, NAP_MAX = 45, LURE_TIME = 3; // s
+
+  // wanted: a scene to play next, instead of waiting. birthday, names: whoever knows the date sets them.
+  // Weather on site: world.weather = { kind, temp: whole degrees Celsius, day: true or false }, or null.
+  function weatherKind(code) { // from the WMO weather code
+    if (code <= 1) return 'clear';
+    if (code <= 3) return 'cloudy';
+    if (code >= 95) return 'thunder';
+    if (code === 45 || code === 48) return 'fog';
+    return (code >= 71 && code <= 77) || code === 85 || code === 86 ? 'snow' : 'rain';
+  }
+  const isWet = world => !!world.weather && ['rain', 'snow', 'thunder'].includes(world.weather.kind);
+
+  // Who has a birthday? list: { name, day, month: 1-12 }; date: { year, month: 0-11, day }.
+  // null = nobody, '' = somebody without a name. The 29th of February moves to the 1st of March if need be.
+  function birthdayNames(list, { year, month, day }) {
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const today = list.filter(b => (b.day === day && b.month === month + 1) ||
+                                   (b.day === 29 && b.month === 2 && !leap && day === 1 && month === 2));
+    if (!today.length) return null;
+    const names = today.map(b => b.name).filter(Boolean);
+    return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} UND ${names[names.length - 1]}`;
+  }
+
+  function createSurprises(seed) {
+    const s = { seed: seed % 65536, wait: 0, last: '', gagWait: 0, lastGag: '', treat: '', birthday: false, names: '', wanted: '' };
+    s.wait = pause(s);
+    s.last = SCENES[Math.floor(random(s) * SCENES.length)];
+    s.gagWait = gagPause(s);
+    s.lastGag = GAGS[Math.floor(random(s) * GAGS.length)];
+    return s;
+  }
+
+  function pause(s) { return Math.floor((1 + 2 * random(s)) * HOUR); } // one to three hours
+  function gagPause(s) { return Math.floor((20 + 20 * random(s)) * MINUTE); }
+
+  const ringing = world => !!world.alarm && world.alarm.state === 'ringing';
+
+  // Seconds of peace a scene needs before the foreman has to be back at work.
+  function sceneRoom(name) {
+    return GAG_ROOM[name] ? GAG_ROOM[name] : name === 'cat' ? CAT_ROOM : name === 'night' ? NIGHT.room : name === 'ufo' ? UFO.room
+      : BREAK.walk + BREAK.call + BREAK.lower + BREAK.eat + BREAK.warn + BREAK.raise;
+  }
+
+  // Digits with a top for the cat to sleep on.
+  function catBeds(world) { return [0, 1, 2, 3].filter(d => world.masks[d] & 1); }
+
+  // True if the scene can start on this tick and be over before work begins.
+  function canPlay(world, name) {
+    if (world.scene || ringing(world) || waking(world)) return false;
+    if (world.workers.length > 1 || world.workers[0].check > 0 || world.crews.some(c => c)) return false;
+    if (name === 'cat' && !catBeds(world).length) return false;
+    const minutes = Math.floor(world.tick / MINUTE), ticksLeft = MINUTE - world.tick % MINUTE;
+    const { ticks } = biggestJob(digitsOf(minutes), digitsOf((minutes + 1) % 1440));
+    return ticksLeft >= ticks + (EARLY + sceneRoom(name)) * TICKS;
+  }
+
+  function addHelper(world, role, side, target) {
+    const w = makeWorker(role, side, side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN);
+    w.target = target;
+    world.workers.push(w);
+    return w;
+  }
+
+  function startGag(world, name) {
+    const side = random(world.surprises) < 0.5 ? -1 : 1;
+    const s = world.scene = { name, side, phase: '', timer: 0, helper: null, fromX: 0, fromY: 0 };
+    if (TREATS.includes(name)) {
+      s.phase = 'bring';
+      [142, 118, 188, 210].forEach((x, i) => { // the first one pushes the trolley
+        const w = addHelper(world, 'guest', x < 160 ? -1 : 1, x);
+        w.digit = i;
+        w.cake = name === 'cake';
+      });
+    } else if (name === 'drop') {
+      s.phase = 'carry';
+      s.helper = addHelper(world, 'porter', side, side < 0 ? 75 : 245);
+      s.helper.holding = true;
+    } else if (name === 'doze') {
+      s.phase = 'enter';
+      s.helper = addHelper(world, 'dozer', side, 160);
+      s.helper.hasLadder = true;
+    } else if (name === 'dance') {
+      s.phase = 'gather';
+      [34, 80, 126, 194, 240, 286].forEach((x, i) => { addHelper(world, 'dancer', x < 160 ? -1 : 1, x).digit = i; });
+    } else {
+      s.phase = 'cloud';
+      [60, 262, 170].forEach((x, i) => { // the last one has bad luck
+        s.helper = addHelper(world, 'walker', x < 160 ? -1 : 1, x);
+        s.helper.digit = i;
+      });
+    }
+  }
+
+  function endGag(world) {
+    for (const w of world.workers) {
+      if (['porter', 'dozer', 'dancer', 'walker', 'guest'].includes(w.role)) w.phase = 'leave';
+      if (w.role !== 'banger') w.hop = 0;
+    }
+    world.scene = null;
+  }
+
+  function stepGag(world, busy, dt) {
+    const s = world.scene, w = s.helper, foreman = world.workers[0];
+    const go = phase => { s.phase = phase; s.timer = 0; };
+    const jumpOff = () => { w.phase = 'shift'; w.ladder = 0; s.fromY = w.y; go('jump'); };
+    const jump = (beats, height) => { const p = beats % 1; return height * 4 * p * (1 - p); };
+    s.timer += dt;
+    if (busy && s.phase !== 'jump') {
+      if (s.name !== 'doze' || w.y === FLOOR_Y) { endGag(world); return; }
+      jumpOff();
+    }
+    switch (s.phase) {
+      // A worker drops the piece he carries on his foot.
+      case 'carry': if (w.x === w.target) { w.holding = false; go('fall'); } break;
+      case 'fall': if (s.timer >= 0.25) go('ouch'); break;
+      case 'ouch':
+        w.hop = jump(s.timer * 3, 5);
+        if (s.timer >= OUCH) { w.hop = 0; go('pick'); }
+        break;
+      case 'pick': if (s.timer >= 0.6) { w.holding = true; endGag(world); } break;
+
+      // One climbs onto the colon for a nap, until the foreman finds him.
+      case 'enter': if (w.x === w.target) go('ladder'); break;
+      case 'ladder': {
+        const full = FLOOR_Y - COLON_TOP + 14;
+        w.ladder = approach(w.ladder, full, EXTEND * dt);
+        if (w.ladder === full) { w.phase = 'up'; go('climb'); }
+        break;
+      }
+      case 'climb':
+        w.y = approach(w.y, COLON_TOP, CLIMB * dt);
+        if (w.y === COLON_TOP) { w.phase = 'shift'; go('nap'); }
+        break;
+      case 'nap':
+        w.ladder = approach(w.ladder, 0, EXTEND * dt);
+        if (s.timer >= DOZE) go('caught');
+        break;
+      case 'caught':
+        if (foreman.x !== 160 - s.side * 22) s.timer = 0;
+        else if (s.timer >= 1.2) jumpOff();
+        break;
+      case 'jump': {
+        const p = Math.min(1, s.timer / 0.5);
+        w.x = 160 + s.side * 16 * p;
+        w.y = s.fromY + (FLOOR_Y - s.fromY) * p - 40 * p * (1 - p);
+        if (p === 1) { w.y = FLOOR_Y; endGag(world); }
+        break;
+      }
+
+      // The colon turns into a disco light.
+      case 'gather': if (s.timer >= 2) go('dance'); break;
+      case 'dance':
+        for (const d of world.workers) {
+          if (d.role !== 'dancer' && d !== foreman) continue;
+          d.dir = (Math.floor(s.timer * 2) + (d.role === 'dancer' ? d.digit : 0)) % 2 ? 1 : -1;
+          d.hop = jump(s.timer * 2, 4);
+        }
+        if (s.timer >= DANCE) endGag(world);
+        break;
+
+      // Beer for the weekend, or a birthday cake.
+      case 'bring': if (s.timer >= BRING) go('toast'); break;
+      case 'toast':
+        if (s.name === 'cake') for (const g of world.workers) if (g.role === 'guest' || g === foreman)
+          g.hop = jump(s.timer * 1.5 + (g.role === 'guest' ? g.digit * 0.25 : 0.4), 4);
+        if (s.timer < TOAST) break;
+        for (const g of world.workers) g.hop = 0;
+        go('treat');
+        break;
+      case 'treat': if (s.timer >= TREAT) endGag(world); break;
+
+      // Umbrellas up; lightning strikes one of them.
+      case 'cloud': if (s.timer >= 2) go('rain'); break;
+      case 'rain':
+        if (s.timer >= STRIKE) w.sooty = true;
+        if (s.timer >= SHOWER) go('clear');
+        break;
+      case 'clear': if (s.timer >= 1.5) endGag(world); break;
+    }
+  }
+
+  function startScene(world, name) {
+    if (name === 'break') {
+      world.scene = { name, phase: 'walk', timer: 0, beam: BEAM_TOP };
+      return;
+    }
+    if (GAG_ROOM[name]) { startGag(world, name); return; }
+    if (name === 'night') {
+      world.scene = { name, phase: 'flicker', timer: 0, helper: null };
+      return;
+    }
+    if (name === 'ufo') { // comes for the foreman, while a colleague looks on
+      const foreman = world.workers[0], side = foreman.x < 160 ? 1 : -1;
+      const helper = addHelper(world, 'witness', side, foreman.x + side * 40);
+      world.scene = { name, phase: 'arrive', timer: 0, helper, minute: 0, x: 370, y: UFO.far,
+                      fromX: 370, fromY: UFO.far, toX: foreman.x, toY: UFO.hover };
+      return;
+    }
+    const beds = catBeds(world);
+    // Every other time the last digit, if it has a top: the next change will chase the cat away
+    const doomed = beds.includes(3) && random(world.surprises) < 0.5;
+    const digit = doomed ? 3 : beds[Math.floor(random(world.surprises) * beds.length)];
+    const side = digit < 2 ? -1 : 1;
+    const x = side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN;
+    const nap = doomed ? 60 : NAP_MIN + random(world.surprises) * (NAP_MAX - NAP_MIN);
+    world.scene = { name, digit, side, nap, phase: 'walk', timer: 0, x, y: FLOOR_Y, dir: -side,
+                    leap: 0, fromX: 0, fromY: 0, toX: 0, toY: 0, helper: null, moving: false, anim: 0 };
+  }
+
+  function stepSurprises(world) {
+    const s = world.surprises;
+    if (!s) return;
+    if (s.wait > 0) s.wait--;
+    if (s.gagWait > 0) s.gagWait--;
+    if (world.tick % HOUR === 0) {
+      const hour = world.tick / HOUR;
+      if (s.birthday && hour >= 8 && hour <= 20) s.treat = 'cake';
+      else if (world.weekday === 5 && hour >= 16 && hour <= 18) s.treat = 'beer';
+    }
+    if (s.wait > 0 && s.gagWait > 0 && !s.wanted && !s.treat) return;
+    const next = (list, last) => list[(list.indexOf(last) + 1) % list.length];
+    if (s.lastGag === 'dance' && isWet(world)) s.lastGag = 'rain'; // no shower gag in real rain
+    const name = s.wanted || s.treat || (s.wait > 0 ? next(GAGS, s.lastGag) : next(SCENES, s.last));
+    if (!canPlay(world, name)) return;
+    startScene(world, name);
+    s.wanted = '';
+    if (TREATS.includes(name)) s.treat = '';
+    else if (GAGS.includes(name)) {
+      s.lastGag = name;
+      s.gagWait = gagPause(s);
+    } else {
+      s.last = name;
+      s.wait = pause(s);
+    }
+  }
+
+  // Everybody sits down on a steel beam for a snack.
+  function stepBreak(world, busy, dt) {
+    const s = world.scene, foreman = world.workers[0];
+    const next = phase => { s.phase = phase; s.timer = 0; };
+    if (busy && s.phase !== 'raise') next('raise');
+    s.timer += dt;
+    switch (s.phase) {
+      case 'walk':
+        if (foreman.x === BREAK.stand && !foreman.moving) next('call');
+        break;
+      case 'call': if (s.timer >= BREAK.call) next('lower'); break;
+      case 'lower':
+        s.beam = approach(s.beam, BEAM_Y, (BEAM_Y - BEAM_TOP) / BREAK.lower * dt);
+        if (s.beam === BEAM_Y) next('eat');
+        break;
+      case 'eat': if (s.timer >= BREAK.eat) next('warn'); break;
+      case 'warn': if (s.timer >= BREAK.warn) next('raise'); break;
+      case 'raise':
+        s.beam = approach(s.beam, BEAM_TOP, (BEAM_Y - BEAM_TOP) / BREAK.raise * dt);
+        if (s.beam === BEAM_TOP) world.scene = null;
+        break;
+    }
+  }
+
+  // Height of the next lit bar above y that a cat can jump to on this digit; y itself at the top.
+  function nextPerch(world, digit, y) {
+    for (const seg of [3, 6, 0]) {
+      const top = DIGIT_Y + SEGMENTS[seg].cy - 5;
+      if (world.masks[digit] >> seg & 1 && top < y) return top;
+    }
+    return y;
+  }
+
+  function catLeap(s, x, y, phase) {
+    s.fromX = s.x; s.fromY = s.y; s.toX = x; s.toY = y;
+    s.leap = 0; s.timer = 0; s.phase = phase;
+    s.dir = x < s.x ? -1 : 1;
+  }
+
+  // A cat naps on a digit until it is lured down with a fish, or until its bed is taken apart.
+  function stepCat(world, dt) {
+    const s = world.scene, centre = DIGIT_X[s.digit] + 27;
+    const edge = s.side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN;
+    const go = (phase) => { s.phase = phase; s.timer = 0; };
+    s.moving = false;
+    s.timer += dt;
+
+    const crew = world.crews[s.digit];
+    const calm = s.phase === 'walk' || s.phase === 'perch' || s.phase === 'sleep' || s.phase === 'awake';
+    const noise = ringing(world) || (crew && (!crew.climber || crew.job > 0 || crew.climber.phase !== 'shift'));
+    if (calm && (noise || !(world.masks[s.digit] & 1))) {
+      if (s.helper) { s.helper.phase = 'leave'; s.helper = null; }
+      go(s.y === FLOOR_Y ? 'run' : 'startled');
+    }
+
+    switch (s.phase) {
+      case 'walk':
+        if (walkTo(s, centre + s.side * 34, dt * 0.6)) catLeap(s, centre + s.side * 10, nextPerch(world, s.digit, s.y), 'up');
+        break;
+      case 'up': case 'down': case 'off': {
+        s.leap = Math.min(1, s.leap + dt / (s.phase === 'up' ? 0.55 : 0.7));
+        const p = s.leap;
+        s.x = s.fromX + (s.toX - s.fromX) * p;
+        s.y = s.fromY + (s.toY - s.fromY) * p - (s.phase === 'up' ? 56 : 72) * p * (1 - p);
+        if (p < 1) break;
+        s.x = s.toX; s.y = s.toY;
+        go(s.phase === 'up' ? 'perch' : s.phase === 'down' ? 'follow' : 'sulk');
+        break;
+      }
+      case 'perch': {
+        if (s.timer < 0.4) break;
+        const up = nextPerch(world, s.digit, s.y);
+        if (up < s.y) catLeap(s, s.x < centre ? centre + 10 : centre - 10, up, 'up');
+        else if (s.x !== centre) walkTo(s, centre, dt * 0.4);
+        else if (s.timer > 2) go('sleep');
+        break;
+      }
+      case 'sleep':
+        if (s.timer < s.nap) break;
+        s.helper = addHelper(world, 'lurer', s.side, centre + s.side * 40);
+        go('awake');
+        break;
+      case 'awake': // the fish has to be in place for a while before the cat gives in
+        s.dir = s.side;
+        if (s.helper.x !== s.helper.target) s.timer = 0;
+        else if (s.timer >= LURE_TIME) {
+          s.helper.phase = 'leave';
+          s.helper = null;
+          catLeap(s, centre + s.side * 24, FLOOR_Y, 'down');
+        }
+        break;
+      case 'startled':
+        if (s.timer >= 0.4) catLeap(s, centre + s.side * 46, FLOOR_Y, 'off');
+        break;
+      case 'sulk': // one offended look back
+        s.dir = -s.side;
+        if (s.timer >= 0.8) go('run');
+        break;
+      case 'follow': case 'run':
+        if (walkTo(s, edge, s.phase === 'run' ? dt * 1.7 : dt)) { world.scene = null; return; }
+        break;
+    }
+    s.anim = s.moving ? s.anim + dt : 0;
+  }
+
+  // Power cut: helmet lamps search the dark until somebody kicks the generator.
+  function stepNight(world, busy, dt) {
+    const s = world.scene;
+    const go = phase => { s.phase = phase; s.timer = 0; };
+    s.timer += dt;
+    if (busy || (s.phase === 'relight' && s.timer >= NIGHT.relight)) { // lights on, everybody out
+      for (const w of world.workers) if (w.role === 'searcher' || w.role === 'kicker') w.phase = 'leave';
+      world.scene = null;
+      return;
+    }
+    if (s.phase === 'flicker' && s.timer >= NIGHT.flicker) {
+      addHelper(world, 'searcher', -1, 70);
+      addHelper(world, 'searcher', 1, 240);
+      go('dark');
+    } else if (s.phase === 'dark') {
+      if (!s.helper && s.timer >= NIGHT.search) s.helper = addHelper(world, 'kicker', -1, 138);
+      else if (s.helper && s.helper.x === s.helper.target) go('kick');
+    } else if (s.phase === 'kick' && s.timer >= NIGHT.kick) go('relight');
+  }
+
+  function stepSearcher(world, w, dt) { // look around, then somewhere else
+    if (w.timer > 0) { w.timer -= dt; return; }
+    if (!walkTo(w, w.target, dt * 0.8)) return;
+    w.timer = 0.4 + random(world) * 0.6;
+    w.dir = -w.dir;
+    w.target = Math.round(30 + random(world) * 260);
+  }
+
+  function flyTo(s, x, y, phase) {
+    s.fromX = s.x; s.fromY = s.y; s.toX = x; s.toY = y;
+    s.phase = phase; s.timer = 0;
+  }
+
+  function fly(s, seconds) { // true on arrival
+    const p = Math.min(1, s.timer / seconds);
+    s.x = s.fromX + (s.toX - s.fromX) * p;
+    s.y = s.fromY + (s.toY - s.fromY) * p;
+    return p === 1;
+  }
+
+  // True while the UFO has the foreman, or he is busy staring at it.
+  function heldByUfo(world, foreman) {
+    const s = world.scene;
+    return !!s && s.name === 'ufo' && (s.phase !== 'flee' || foreman.y < FLOOR_Y);
+  }
+
+  // A UFO takes the foreman away and brings him back in the next minute.
+  function stepUfo(world, busy, job, ticksLeft, dt) {
+    const s = world.scene, foreman = world.workers[0];
+    const go = phase => { s.phase = phase; s.timer = 0; };
+    const dismiss = () => { if (s.helper) s.helper.phase = 'leave'; s.helper = null; };
+    s.timer += dt;
+    if (s.phase !== 'flee' && (ringing(world) || (busy && s.phase !== 'away'))) { // needed at once
+      dismiss();
+      if (foreman.hidden) { // walks in from the side
+        foreman.hidden = false;
+        foreman.x = foreman.x < 160 ? -OFFSCREEN : SCREEN_W + OFFSCREEN;
+        foreman.y = FLOOR_Y;
+      }
+      flyTo(s, -50, UFO.far, 'flee');
+    }
+    switch (s.phase) {
+      case 'arrive':
+        s.helper.lookUp = true;
+        if (fly(s, UFO.fly)) go('lift');
+        break;
+      case 'lift':
+        s.helper.lookUp = true;
+        if (s.timer < 0.6) break;
+        foreman.y = approach(foreman.y, UFO.hatch, UFO.tow * dt);
+        if (foreman.y > UFO.hatch) break;
+        foreman.hidden = true;
+        flyTo(s, -50, UFO.far, 'gone');
+        break;
+      case 'gone': // the witness shrugs
+        s.helper.lookUp = false;
+        if (!fly(s, UFO.off)) break;
+        dismiss();
+        s.minute = Math.floor(world.tick / MINUTE);
+        go('away');
+        break;
+      case 'away': // the crew manages without him
+        if (Math.floor(world.tick / MINUTE) === s.minute || world.crews.some(c => c)) break;
+        if (ticksLeft < job.ticks + (EARLY + UFO.backRoom) * TICKS) break;
+        s.x = 370;
+        flyTo(s, foreman.x, UFO.hover, 'return');
+        break;
+      case 'return':
+        if (!fly(s, UFO.fly)) break;
+        foreman.hidden = false;
+        foreman.dizzy = UFO.dizzy;
+        go('lower');
+        break;
+      case 'lower':
+        foreman.y = approach(foreman.y, UFO.fall, UFO.tow * dt);
+        if (foreman.y === UFO.fall) flyTo(s, -50, UFO.far, 'drop');
+        break;
+      case 'drop': case 'flee': {
+        foreman.y = approach(foreman.y, FLOOR_Y, 220 * dt);
+        if (fly(s, UFO.off) && foreman.y === FLOOR_Y) world.scene = null;
+        break;
+      }
+    }
+  }
+
+  // The digit with the biggest upcoming change, and the ticks it takes.
+  function biggestJob(now, next) {
+    let digit = -1, ticks = 0;
+    for (let d = 0; d < 4; d++) {
+      const lead = leadTicks(d, DIGIT_MASK[now[d]], DIGIT_MASK[next[d]]);
+      if (lead > ticks) { ticks = lead; digit = d; }
+    }
+    return { digit, ticks };
+  }
+
+  // The digit the foreman supervises: the biggest upcoming change, or a repair. -1 if none.
+  function foremanSite(world, job, ticksLeft) {
+    if (ticksLeft <= job.ticks + EARLY * TICKS) return job.digit;
+    return world.crews.findIndex(c => c && c.late);
+  }
+
+  function stepForeman(world, w, site, next, dt) {
+    w.lookUp = false;
+    if (w.dizzy > 0) w.dizzy -= dt;
+    if (heldByUfo(world, w)) {
+      w.lookUp = world.scene.phase === 'arrive';
+      w.timer = 1;
+      w.target = w.x;
+      return;
+    }
+    if (w.check > 0) { // ticking off the job: stand still
+      w.check -= dt;
+      w.timer = 1;
+      return;
+    }
+    if (world.alarm && world.alarm.state === 'ringing') { // blow the whistle, centre stage
+      if (walkTo(w, 160, dt)) w.dir = Math.floor(world.alarm.ticks / TICKS) % 2 ? 1 : -1;
+      w.timer = 1;
+      return;
+    }
+    if (site >= 0) {
+      const crew = world.crews[site];
+      const goal = DIGIT_MASK[next[site]];
+      if (!crew && world.masks[site] === goal) return;
+      const job = crew ? crew.jobs[crew.job] : planJobs(world.masks[site], goal)[0];
+      const side = site < 2 ? -1 : 1;
+      const ladderX = DIGIT_X[site] + SEGMENTS[job ? job.seg : 0].ladder;
+      if (walkTo(w, ladderX - side * 26, dt)) { // across the ladder from the carriers
+        w.dir = side;
+        w.lookUp = !!crew && ((!!crew.climber && crew.climber.y < FLOOR_Y - 12) || (!!crew.rigger && crew.rigger.y > CRANE_TOP));
+      }
+      w.timer = 1;
+      w.target = w.x;
+      return;
+    }
+    const scene = world.scene;
+    if (scene && scene.name === 'doze' && (scene.phase === 'caught' || scene.phase === 'jump')) { // wake him up
+      if (walkTo(w, 160 - scene.side * 22, dt)) { w.dir = scene.side; w.lookUp = true; }
+      w.timer = 1;
+      w.target = w.x;
+      return;
+    }
+    if (scene && TREATS.includes(scene.name)) {
+      if (walkTo(w, 94, dt * 1.6)) w.dir = 1;
+      w.timer = 1;
+      w.target = w.x;
+      return;
+    }
+    if (scene && scene.name === 'dance') {
+      walkTo(w, 160, dt * 1.6);
+      w.timer = 1;
+      w.target = w.x;
+      return;
+    }
+    if (world.scene && world.scene.name === 'break') { // stand by the beam
+      if (walkTo(w, BREAK.stand, dt)) w.dir = 1;
+      w.timer = 1;
+      w.target = w.x;
+      return;
+    }
+    if (w.timer > 0) { w.timer -= dt; return; }
+    if (walkTo(w, w.target, dt * 0.45)) { // nothing to do: stroll
+      w.timer = 2 + random(world) * 5;
+      w.target = Math.round(30 + random(world) * 260);
+    }
+  }
+
+  // Advance one tick (1/60 s).
+  function step(world) {
+    const dt = DT;
+    const minutes = Math.floor(world.tick / MINUTE);
+    const ticksLeft = MINUTE - world.tick % MINUTE;
+    const now = digitsOf(minutes), next = digitsOf((minutes + 1) % 1440);
+    for (const w of world.workers) w.moving = false;
+    stepAlarm(world);
+    stepWake(world);
+
+    for (let d = 0; d < 4; d++) {
+      if (!world.crews[d]) {
+        const have = world.masks[d], current = DIGIT_MASK[now[d]], coming = DIGIT_MASK[next[d]];
+        if (have !== current) {
+          startCrew(world, d, current, true, 0); // the clock was changed: repair at once
+        } else if (have !== coming) {
+          const lead = planLead(d, have, coming), late = ticksLeft < lead.ticks;
+          if (ticksLeft <= lead.ticks) startCrew(world, d, coming, late, late ? 0 : lead.craneDelay);
+        }
+      }
+      if (world.crews[d]) stepCrew(world, world.crews[d]);
+    }
+
+    const job = biggestJob(now, next), site = foremanSite(world, job, ticksLeft);
+    const busy = site >= 0 || ringing(world);
+    stepSurprises(world);
+    for (const w of world.workers) {
+      if (w.phase === 'hoist') w.y = approach(w.y, CRANE_TOP, CRANE * dt);
+      else if (w.phase === 'leave') walkTo(w, w.side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN, dt);
+      else if (w.role === 'banger') stepBanger(world, w, dt);
+      else if (w.role === 'porter' || w.role === 'dancer' || w.role === 'walker' || w.role === 'guest') {
+        if (walkTo(w, w.target, w.role === 'porter' ? dt : dt * 1.6) && w.role !== 'porter') w.dir = -w.side;
+      } else if (w.role === 'dozer') {
+        if (w.phase === 'up') w.moving = true;
+        else if (w.y === FLOOR_Y) walkTo(w, w.target, dt);
+      }
+      else if (w.role === 'sleeper') { if (walkTo(w, w.target, dt * 0.5)) w.dir = w.target < 160 ? 1 : -1; }
+      else if (w.role === 'searcher') stepSearcher(world, w, dt);
+      else if (w.role === 'lurer' || w.role === 'kicker' || w.role === 'witness') {
+        if (walkTo(w, w.target, w.role === 'witness' ? dt * 1.4 : dt)) w.dir = -w.side;
+      }
+      if (w.role === 'foreman') {
+        stepForeman(world, w, site, next, dt);
+        // The last piece has just gone on, right on time
+        if (ticksLeft === 1 && !heldByUfo(world, w) && world.crews.some(c => c && !c.late)) w.check = CHECK_TIME;
+      }
+      w.anim = w.moving ? w.anim + dt : 0;
+    }
+    switch (world.scene && world.scene.name) {
+      case 'break': stepBreak(world, busy, dt); break;
+      case 'cat': stepCat(world, dt); break;
+      case 'night': stepNight(world, busy, dt); break;
+      case 'ufo': stepUfo(world, busy, job, ticksLeft, dt); break;
+      case 'beer': case 'cake': case 'drop': case 'doze': case 'dance': case 'rain': stepGag(world, busy, dt); break;
+    }
+    world.workers = world.workers.filter(w =>
+      !(w.phase === 'leave' && (w.x <= -OFFSCREEN || w.x >= SCREEN_W + OFFSCREEN)) &&
+      !(w.phase === 'hoist' && w.y === CRANE_TOP));
+    world.tick = (world.tick + 1) % DAY;
+    if (world.tick === 0) world.weekday = (world.weekday + 1) % 7;
+  }
+
+  const api = { SCREEN_W, SCREEN_H: 240, FLOOR_Y, DIGIT_X, DIGIT_Y, DIGIT_MASK, SEGMENTS,
+                TICKS, digitsOf, leadSeconds, createWorld, step,
+                createAlarm, ringsOn, ringsSoon, waking, wakeLevel, WAKE, snoozeAlarm, dismissAlarm, alarmTone, alarmVolume,
+                createSurprises, birthdayNames, weatherKind, canPlay };
+  if (typeof module !== 'undefined') module.exports = api;
+  else root.Clockworker = api;
+})(this);

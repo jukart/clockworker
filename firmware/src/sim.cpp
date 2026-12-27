@@ -1,0 +1,1135 @@
+#include "sim.h"
+
+#include <cstdio>
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+
+namespace {
+constexpr int OFFSCREEN = 30;
+constexpr double WALK = 55, CLIMB = 50, EXTEND = 170, CRANE = 40;              // px/s
+constexpr double CRANE_TOP = -12;  // feet of a crane worker who is out of sight
+constexpr double WORK_TIME = 0.8, PASS_TIME = 0.35, EARLY = 4, CHECK_TIME = 1.6;  // s
+constexpr double HURRY = 1.8;
+constexpr double DT = 1.0 / TICKS;
+constexpr int32_t SNOOZE = 5 * MINUTE, RING_MAX = 5 * MINUTE;
+constexpr int32_t WAKE = 5 * MINUTE;  // the gentle wake-up starts this long before the alarm
+constexpr struct { int digit, x; } SLEEPERS[4] = {{1, 152}, {2, 168}, {0, 12}, {3, 308}};  // in this order
+constexpr int HOP = 32, NOTE_TICKS = 8, WHISTLE = -1;
+constexpr int32_t HOUR = 60 * MINUTE;
+constexpr int BREAK_STAND = 84, BEAM_Y = 207, BEAM_TOP = -20;  // px
+constexpr double BREAK_WALK = 4, BREAK_CALL = 1.2, BREAK_LOWER = 4, BREAK_EAT = 12, BREAK_WARN = 1.6, BREAK_RAISE = 2.4;  // s
+constexpr int COLON_TOP = DIGIT_Y + 77 - 5;  // the lower dot makes a good seat
+constexpr double OUCH = 2.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, BRING = 3, TOAST = 4, TREAT = 8;  // s
+constexpr double NIGHT_FLICKER = 1.2, NIGHT_SEARCH = 3, NIGHT_KICK = 3.3, NIGHT_RELIGHT = 2.2, NIGHT_ROOM = 14;  // s
+constexpr int UFO_FAR = 24, UFO_HOVER = 65, UFO_HATCH = 78, UFO_FALL = FLOOR_Y - 40, UFO_TOW = 45;  // px, px/s
+constexpr double UFO_FLY = 2, UFO_OFF = 1.6, UFO_ROOM = 11, UFO_BACK_ROOM = 9, UFO_DIZZY = 45;  // s
+constexpr double CAT_ROOM = 14, NAP_MIN = 10, NAP_MAX = 45, LURE_TIME = 3;  // s
+constexpr int TUNE[32] = {
+    523, 0, 659, 0, 784, 0, 1047, 1047, 0, 784, 0, 1047, 0, 0, 0, 0,
+    587, 0, 698, 0, 880, 0, 1175, 1175, 0, -1, -1, -1, -1, 0, 0, 0,
+};
+
+double approach(double value, double target, double step) {
+  return value < target ? std::min(target, value + step) : std::max(target, value - step);
+}
+
+double edgeOf(int side) { return side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN; }
+
+double random01(uint32_t& seed) {
+  seed = (seed * 1103 + 12345) % 65536;
+  return seed / 65536.0;
+}
+
+Worker& addWorker(World& world, Role role, int side, double x) {
+  world.workers.emplace_back();
+  Worker& w = world.workers.back();
+  w.role = role;
+  w.side = side;
+  w.x = x;
+  w.y = FLOOR_Y;
+  w.dir = -side;
+  w.hasLadder = role == Role::Climber;
+  return w;
+}
+
+// The ladder crew's jobs: all but the top bar, which comes and goes by crane.
+// Alternate removals and additions so a removed piece is reused right away.
+int planJobs(uint8_t from, uint8_t to, Job* jobs) {
+  int n = 0, r = 1, a = 1;
+  while (true) {
+    while (r < 7 && !((from & ~to) >> r & 1)) r++;
+    while (a < 7 && !((to & ~from) >> a & 1)) a++;
+    if (r == 7 && a == 7) return n;
+    if (r < 7) jobs[n++] = {static_cast<uint8_t>(r++), false};
+    if (a < 7) jobs[n++] = {static_cast<uint8_t>(a++), true};
+  }
+}
+
+// craneDelay = ticks before the crane worker sets off, so that both finish together
+void startCrew(World& world, int digit, uint8_t goal, bool late, int craneDelay) {
+  Crew& crew = world.crews[digit];
+  crew = Crew();
+  crew.active = true;
+  crew.late = late;
+  crew.digit = digit;
+  crew.goal = goal;
+  crew.side = digit < 2 ? -1 : 1;
+  crew.jobCount = planJobs(world.masks[digit], goal, crew.jobs);
+  const double edge = edgeOf(crew.side);
+  crew.craneDelay = craneDelay;
+  if (crew.jobCount) crew.climber = &addWorker(world, Role::Climber, crew.side, edge);
+  if ((world.masks[digit] ^ goal) & 1) {
+    Worker& r = addWorker(world, Role::Rigger, crew.side, DIGIT_X[digit] + SEGMENTS[0].cx);
+    r.y = CRANE_TOP;
+    r.phase = Phase::Lower;
+    r.holding = goal & 1;  // brings the new bar along
+    crew.rigger = &r;
+  }
+
+  int net = 0;  // one carrier for every piece that cannot be reused inside this digit
+  for (int i = 0; i < crew.jobCount; i++) net += crew.jobs[i].add ? 1 : -1;
+  crew.gap = net > 0 ? 46 : 20;
+  crew.carrierCount = std::abs(net);
+  for (int i = 0; i < crew.carrierCount; i++) {
+    Worker& c = addWorker(world, Role::Carrier, crew.side, edge + crew.side * crew.gap * (i + 1));
+    c.holding = net > 0;
+    c.phase = Phase::Queue;
+    crew.carriers[i] = &c;
+  }
+}
+
+template <class Walker>  // a worker or the cat
+bool walkTo(Walker& w, double x, double dt) {
+  if (w.x == x) return true;
+  w.dir = x < w.x ? -1 : 1;
+  w.x = approach(w.x, x, WALK * dt);
+  w.moving = true;
+  return w.x == x;
+}
+
+bool passPiece(Crew& crew, double dt) {  // true once the piece has changed hands
+  Worker& w = *crew.climber;
+  Worker& c = *crew.carriers[crew.firstCarrier];
+  w.dir = crew.side;
+  if (!c.ready) return false;
+  w.timer += dt;
+  if (w.timer < PASS_TIME) return false;
+  w.timer = 0;
+  w.holding = !w.holding;
+  c.holding = !c.holding;
+  c.phase = Phase::Leave;
+  crew.firstCarrier++;
+  return true;
+}
+
+void finishCrew(Crew& crew) {
+  if (!crew.climber && !crew.rigger) crew.active = false;
+}
+
+void nextJob(Crew& crew) {
+  crew.job++;
+  if (crew.job < crew.jobCount) {
+    crew.climber->phase = Phase::Shift;
+    return;
+  }
+  crew.climber->phase = Phase::Leave;
+  crew.climber = nullptr;
+  finishCrew(crew);
+}
+
+// Rides down on the crane hook, swaps the top bar and is pulled up again.
+void stepRigger(World& world, Crew& crew, double dt) {
+  Worker& w = *crew.rigger;
+  if (crew.craneDelay > 0) {
+    crew.craneDelay--;
+    return;
+  }
+  if (w.phase == Phase::Lower) {
+    w.y = approach(w.y, DIGIT_Y, CRANE * dt);
+    if (w.y == DIGIT_Y) w.phase = Phase::Work;
+    return;
+  }
+  w.timer += dt;
+  if (w.timer < WORK_TIME) return;
+  world.masks[crew.digit] ^= 1;
+  w.holding = !w.holding;
+  w.phase = Phase::Hoist;
+  crew.rigger = nullptr;
+  finishCrew(crew);
+}
+
+void stepClimber(World& world, Crew& crew, double dt) {
+  Worker& w = *crew.climber;
+  const Job job = crew.jobs[crew.job];
+  const Segment& seg = SEGMENTS[job.seg];
+  const double footY = DIGIT_Y + seg.cy + 12;
+
+  switch (w.phase) {
+    case Phase::Shift:
+      if (walkTo(w, DIGIT_X[crew.digit] + seg.ladder, dt))
+        w.phase = job.add && !w.holding ? Phase::Fetch : Phase::Extend;
+      break;
+    case Phase::Fetch:
+      if (passPiece(crew, dt)) w.phase = Phase::Extend;
+      break;
+    case Phase::Extend: {
+      const double full = FLOOR_Y - footY + 14;
+      w.ladder = approach(w.ladder, full, EXTEND * dt);
+      if (w.ladder == full) w.phase = Phase::Up;
+      break;
+    }
+    case Phase::Up:
+      w.moving = true;
+      w.y = approach(w.y, footY, CLIMB * dt);
+      if (w.y == footY) {
+        w.phase = Phase::Work;
+        w.timer = 0;
+      }
+      break;
+    case Phase::Work:
+      if (seg.vertical) w.dir = seg.cx < 27 ? -1 : 1;
+      w.timer += dt;
+      if (w.timer < WORK_TIME) break;
+      world.masks[crew.digit] ^= 1 << job.seg;
+      w.holding = !job.add;
+      w.timer = 0;
+      w.phase = Phase::Down;
+      break;
+    case Phase::Down:
+      w.moving = true;
+      w.y = approach(w.y, FLOOR_Y, CLIMB * dt);
+      if (w.y == FLOOR_Y) w.phase = Phase::Collapse;
+      break;
+    case Phase::Collapse: {
+      w.ladder = approach(w.ladder, 0, EXTEND * dt);
+      if (w.ladder > 0) break;
+      const bool reuse = crew.job + 1 < crew.jobCount && crew.jobs[crew.job + 1].add;
+      if (w.holding && !reuse) w.phase = Phase::Handoff;
+      else nextJob(crew);
+      break;
+    }
+    case Phase::Handoff:
+      if (passPiece(crew, dt)) nextJob(crew);
+      break;
+    default:
+      break;
+  }
+}
+
+void stepCrew(World& world, Crew& crew) {
+  const double dt = crew.late ? DT * HURRY : DT;
+  if (crew.rigger) stepRigger(world, crew, dt);
+  if (!crew.climber) return;
+  const int ladderX = DIGIT_X[crew.digit] + SEGMENTS[crew.jobs[crew.job].seg].ladder;
+  for (int i = crew.firstCarrier; i < crew.carrierCount; i++) {
+    Worker& c = *crew.carriers[i];
+    c.ready = walkTo(c, ladderX + crew.side * (26 + crew.gap * (i - crew.firstCarrier)), dt);
+    if (c.ready) c.dir = -crew.side;
+  }
+  stepClimber(world, crew, dt);
+}
+
+// Ticks from a crew's start until its last piece is on or off the wall, by dry run.
+// The crane is quicker than the ladder, so it waits for the difference.
+struct Lead { uint16_t ticks, craneDelay; };
+Lead planLead(int digit, uint8_t from, uint8_t to) {
+  if (from == to) return {0, 0};
+  static std::unordered_map<uint32_t, Lead> cache;
+  const uint32_t key = digit << 14 | from << 7 | to;
+  const auto hit = cache.find(key);
+  if (hit != cache.end()) return hit->second;
+  World scratch;
+  scratch.masks[digit] = from;
+  startCrew(scratch, digit, to, false, 0);
+  int n = 0, craneDone = 0;
+  while (scratch.masks[digit] != to) {
+    stepCrew(scratch, scratch.crews[digit]);
+    n++;
+    if (!craneDone && !((scratch.masks[digit] ^ to) & 1)) craneDone = n;
+  }
+  const Lead lead = {static_cast<uint16_t>(n), static_cast<uint16_t>(n - craneDone)};
+  cache[key] = lead;
+  return lead;
+}
+
+bool isRinging(const World& world) { return world.alarm && world.alarm->state == AlarmState::Ringing; }
+
+int32_t untilAlarm(const World& world) { return (world.alarm->minute * MINUTE - world.tick + DAY) % DAY; }
+
+// True during the last minutes before the alarm.
+bool waking(const World& world) {
+  return world.alarm && world.alarm->state == AlarmState::Idle && ringsSoon(world) && untilAlarm(world) <= WAKE;
+}
+
+struct BigJob { int digit = -1, ticks = 0; };
+
+// The digit with the biggest upcoming change, and the ticks it takes.
+BigJob biggestJob(const int now[4], const int next[4]) {
+  BigJob job;
+  for (int d = 0; d < 4; d++) {
+    const int lead = planLead(d, DIGIT_MASK[now[d]], DIGIT_MASK[next[d]]).ticks;
+    if (lead > job.ticks) job = {d, lead};
+  }
+  return job;
+}
+
+// --- Surprises ---
+
+int32_t gagPause(Surprises& s) { return static_cast<int32_t>((20 + 20 * random01(s.seed)) * MINUTE); }
+bool isGag(SceneKind kind) { return kind >= SceneKind::Drop; }  // includes the treats
+bool isTreat(SceneKind kind) { return kind >= SceneKind::Beer; }
+
+int32_t pauseTicks(Surprises& s) { return static_cast<int32_t>((1 + 2 * random01(s.seed)) * HOUR); }
+
+// Seconds of peace a scene needs before the foreman has to be back at work.
+double sceneRoom(SceneKind kind) {
+  if (isTreat(kind)) return 17;
+  if (isGag(kind)) return kind == SceneKind::Drop ? 8 : kind == SceneKind::Doze ? 19 : 14;
+  return kind == SceneKind::Cat     ? CAT_ROOM
+         : kind == SceneKind::Night ? NIGHT_ROOM
+         : kind == SceneKind::Ufo   ? UFO_ROOM
+                                    : BREAK_WALK + BREAK_CALL + BREAK_LOWER + BREAK_EAT + BREAK_WARN + BREAK_RAISE;
+}
+
+// Digits with a top for the cat to sleep on.
+int catBeds(const World& world, int beds[4]) {
+  int n = 0;
+  for (int d = 0; d < 4; d++)
+    if (world.masks[d] & 1) beds[n++] = d;
+  return n;
+}
+
+// True if the scene can start on this tick and be over before work begins.
+bool canPlay(const World& world, SceneKind kind, int longest, int ticksLeft) {
+  if (world.scene.kind != SceneKind::None || isRinging(world) || waking(world)) return false;
+  if (world.workers.size() > 1 || world.workers.front().check > 0) return false;
+  for (const Crew& c : world.crews)
+    if (c.active) return false;
+  int beds[4];
+  if (kind == SceneKind::Cat && !catBeds(world, beds)) return false;
+  return ticksLeft >= longest + (EARLY + sceneRoom(kind)) * TICKS;
+}
+
+Worker* addHelper(World& world, Role role, int side, double target) {
+  Worker& w = addWorker(world, role, side, edgeOf(side));
+  w.target = target;
+  return &w;
+}
+
+void startGag(World& world) {
+  Scene& s = world.scene;
+  s.side = random01(world.surprises->seed) < 0.5 ? -1 : 1;
+  if (isTreat(s.kind)) {
+    s.phase = ScenePhase::Bring;
+    const int spots[4] = {142, 118, 188, 210};  // the first one pushes the trolley
+    for (int i = 0; i < 4; i++) {
+      Worker* w = addHelper(world, Role::Guest, spots[i] < 160 ? -1 : 1, spots[i]);
+      w->digit = i;
+      w->cake = s.kind == SceneKind::Cake;
+    }
+  } else if (s.kind == SceneKind::Drop) {
+    s.phase = ScenePhase::Carry;
+    s.helper = addHelper(world, Role::Porter, s.side, s.side < 0 ? 75 : 245);
+    s.helper->holding = true;
+  } else if (s.kind == SceneKind::Doze) {
+    s.phase = ScenePhase::Enter;
+    s.helper = addHelper(world, Role::Dozer, s.side, 160);
+    s.helper->hasLadder = true;
+  } else if (s.kind == SceneKind::Dance) {
+    s.phase = ScenePhase::Gather;
+    const int spots[6] = {34, 80, 126, 194, 240, 286};
+    for (int i = 0; i < 6; i++) addHelper(world, Role::Dancer, spots[i] < 160 ? -1 : 1, spots[i])->digit = i;
+  } else {
+    s.phase = ScenePhase::Cloud;
+    const int spots[3] = {60, 262, 170};  // the last one has bad luck
+    for (int i = 0; i < 3; i++) {
+      s.helper = addHelper(world, Role::Walker, spots[i] < 160 ? -1 : 1, spots[i]);
+      s.helper->digit = i;
+    }
+  }
+}
+
+void startScene(World& world, SceneKind kind) {
+  Scene& s = world.scene;
+  s = Scene();
+  s.kind = kind;
+  if (kind == SceneKind::Break) {
+    s.beam = BEAM_TOP;
+    return;
+  }
+  if (isGag(kind)) {
+    startGag(world);
+    return;
+  }
+  if (kind == SceneKind::Night) {
+    s.phase = ScenePhase::Flicker;
+    return;
+  }
+  if (kind == SceneKind::Ufo) {  // comes for the foreman, while a colleague looks on
+    const double x = world.workers.front().x;
+    const int side = x < 160 ? 1 : -1;
+    s.phase = ScenePhase::Arrive;
+    s.helper = addHelper(world, Role::Witness, side, x + side * 40);
+    s.x = s.fromX = 370;
+    s.y = s.fromY = UFO_FAR;
+    s.toX = x;
+    s.toY = UFO_HOVER;
+    return;
+  }
+  uint32_t& seed = world.surprises->seed;
+  int beds[4];
+  const int n = catBeds(world, beds);
+  // Every other time the last digit, if it has a top: the next change will chase the cat away
+  const bool doomed = beds[n - 1] == 3 && random01(seed) < 0.5;
+  s.digit = doomed ? 3 : beds[static_cast<int>(random01(seed) * n)];
+  s.side = s.digit < 2 ? -1 : 1;
+  s.nap = doomed ? 60 : NAP_MIN + random01(seed) * (NAP_MAX - NAP_MIN);
+  s.x = edgeOf(s.side);
+  s.y = FLOOR_Y;
+  s.dir = -s.side;
+}
+
+void stepSurprises(World& world, int longest, int ticksLeft) {
+  if (!world.surprises) return;
+  Surprises& s = *world.surprises;
+  if (s.wait > 0) s.wait--;
+  if (s.gagWait > 0) s.gagWait--;
+  if (world.tick % HOUR == 0) {
+    const int hour = world.tick / HOUR;
+    if (s.birthday && hour >= 8 && hour <= 20) s.treat = SceneKind::Cake;
+    else if (world.weekday == 5 && hour >= 16 && hour <= 18) s.treat = SceneKind::Beer;
+  }
+  if (s.wait > 0 && s.gagWait > 0 && s.wanted == SceneKind::None && s.treat == SceneKind::None) return;
+  if (s.lastGag == SceneKind::Dance && world.weather.kind >= WeatherKind::Rain) s.lastGag = SceneKind::Rain;  // no shower gag in real rain
+  const SceneKind kind = s.wanted != SceneKind::None ? s.wanted
+                         : s.treat != SceneKind::None ? s.treat
+                         : s.wait > 0 ? static_cast<SceneKind>(static_cast<int>(s.lastGag) % 4 + 5)
+                                      : static_cast<SceneKind>(static_cast<int>(s.last) % 4 + 1);
+  if (!canPlay(world, kind, longest, ticksLeft)) return;
+  startScene(world, kind);
+  s.wanted = SceneKind::None;
+  if (isTreat(kind)) {
+    s.treat = SceneKind::None;
+  } else if (isGag(kind)) {
+    s.lastGag = kind;
+    s.gagWait = gagPause(s);
+  } else {
+    s.last = kind;
+    s.wait = pauseTicks(s);
+  }
+}
+
+void setPhase(Scene& s, ScenePhase phase) {
+  s.phase = phase;
+  s.timer = 0;
+}
+
+void endGag(World& world) {
+  for (Worker& w : world.workers) {
+    if (w.role >= Role::Porter) w.phase = Phase::Leave;
+    if (w.role != Role::Banger) w.hop = 0;
+  }
+  world.scene = Scene();
+}
+
+double jumpHeight(double beats, double height) {
+  const double p = std::fmod(beats, 1);
+  return height * 4 * p * (1 - p);
+}
+
+void stepGag(World& world, bool busy, double dt) {
+  Scene& s = world.scene;
+  Worker& w = s.helper ? *s.helper : world.workers.front();
+  Worker& foreman = world.workers.front();
+  const auto jumpOff = [&] {
+    w.phase = Phase::Shift;
+    w.ladder = 0;
+    s.fromY = w.y;
+    setPhase(s, ScenePhase::Jump);
+  };
+  s.timer += dt;
+  if (busy && s.phase != ScenePhase::Jump) {
+    if (s.kind != SceneKind::Doze || w.y == FLOOR_Y) {
+      endGag(world);
+      return;
+    }
+    jumpOff();
+  }
+  switch (s.phase) {
+    // A worker drops the piece he carries on his foot.
+    case ScenePhase::Carry:
+      if (w.x != w.target) break;
+      w.holding = false;
+      setPhase(s, ScenePhase::Fall);
+      break;
+    case ScenePhase::Fall:
+      if (s.timer >= 0.25) setPhase(s, ScenePhase::Ouch);
+      break;
+    case ScenePhase::Ouch:
+      w.hop = jumpHeight(s.timer * 3, 5);
+      if (s.timer < OUCH) break;
+      w.hop = 0;
+      setPhase(s, ScenePhase::Pick);
+      break;
+    case ScenePhase::Pick:
+      if (s.timer < 0.6) break;
+      w.holding = true;
+      endGag(world);
+      break;
+
+    // One climbs onto the colon for a nap, until the foreman finds him.
+    case ScenePhase::Enter:
+      if (w.x == w.target) setPhase(s, ScenePhase::Ladder);
+      break;
+    case ScenePhase::Ladder: {
+      const double full = FLOOR_Y - COLON_TOP + 14;
+      w.ladder = approach(w.ladder, full, EXTEND * dt);
+      if (w.ladder != full) break;
+      w.phase = Phase::Up;
+      setPhase(s, ScenePhase::Climb);
+      break;
+    }
+    case ScenePhase::Climb:
+      w.y = approach(w.y, COLON_TOP, CLIMB * dt);
+      if (w.y != COLON_TOP) break;
+      w.phase = Phase::Shift;
+      setPhase(s, ScenePhase::Nap);
+      break;
+    case ScenePhase::Nap:
+      w.ladder = approach(w.ladder, 0, EXTEND * dt);
+      if (s.timer >= DOZE) setPhase(s, ScenePhase::Caught);
+      break;
+    case ScenePhase::Caught:
+      if (foreman.x != 160 - s.side * 22) s.timer = 0;
+      else if (s.timer >= 1.2) jumpOff();
+      break;
+    case ScenePhase::Jump: {
+      const double p = std::min(1.0, s.timer / 0.5);
+      w.x = 160 + s.side * 16 * p;
+      w.y = s.fromY + (FLOOR_Y - s.fromY) * p - 40 * p * (1 - p);
+      if (p < 1) break;
+      w.y = FLOOR_Y;
+      endGag(world);
+      break;
+    }
+
+    // The colon turns into a disco light.
+    case ScenePhase::Gather:
+      if (s.timer >= 2) setPhase(s, ScenePhase::Dance);
+      break;
+    case ScenePhase::Dance:
+      for (Worker& d : world.workers) {
+        if (d.role != Role::Dancer && d.role != Role::Foreman) continue;
+        d.dir = (static_cast<int>(s.timer * 2) + (d.role == Role::Dancer ? d.digit : 0)) % 2 ? 1 : -1;
+        d.hop = jumpHeight(s.timer * 2, 4);
+      }
+      if (s.timer >= DANCE) endGag(world);
+      break;
+
+    // Beer for the weekend, or a birthday cake.
+    case ScenePhase::Bring:
+      if (s.timer >= BRING) setPhase(s, ScenePhase::Toast);
+      break;
+    case ScenePhase::Toast:
+      if (s.kind == SceneKind::Cake)
+        for (Worker& g : world.workers)
+          if (g.role == Role::Guest || g.role == Role::Foreman)
+            g.hop = jumpHeight(s.timer * 1.5 + (g.role == Role::Guest ? g.digit * 0.25 : 0.4), 4);
+      if (s.timer < TOAST) break;
+      for (Worker& g : world.workers) g.hop = 0;
+      setPhase(s, ScenePhase::Treat);
+      break;
+    case ScenePhase::Treat:
+      if (s.timer >= TREAT) endGag(world);
+      break;
+
+    // Umbrellas up; lightning strikes one of them.
+    case ScenePhase::Cloud:
+      if (s.timer >= 2) setPhase(s, ScenePhase::Rain);
+      break;
+    case ScenePhase::Rain:
+      if (s.timer >= STRIKE) w.sooty = true;
+      if (s.timer >= SHOWER) setPhase(s, ScenePhase::Clear);
+      break;
+    case ScenePhase::Clear:
+      if (s.timer >= 1.5) endGag(world);
+      break;
+    default:
+      break;
+  }
+}
+
+// Everybody sits down on a steel beam for a snack.
+void stepBreak(World& world, bool busy, double dt) {
+  Scene& s = world.scene;
+  const Worker& foreman = world.workers.front();
+  if (busy && s.phase != ScenePhase::Raise) setPhase(s, ScenePhase::Raise);
+  s.timer += dt;
+  switch (s.phase) {
+    case ScenePhase::Walk:
+      if (foreman.x == BREAK_STAND && !foreman.moving) setPhase(s, ScenePhase::Call);
+      break;
+    case ScenePhase::Call:
+      if (s.timer >= BREAK_CALL) setPhase(s, ScenePhase::Lower);
+      break;
+    case ScenePhase::Lower:
+      s.beam = approach(s.beam, BEAM_Y, (BEAM_Y - BEAM_TOP) / BREAK_LOWER * dt);
+      if (s.beam == BEAM_Y) setPhase(s, ScenePhase::Eat);
+      break;
+    case ScenePhase::Eat:
+      if (s.timer >= BREAK_EAT) setPhase(s, ScenePhase::Warn);
+      break;
+    case ScenePhase::Warn:
+      if (s.timer >= BREAK_WARN) setPhase(s, ScenePhase::Raise);
+      break;
+    case ScenePhase::Raise:
+      s.beam = approach(s.beam, BEAM_TOP, (BEAM_Y - BEAM_TOP) / BREAK_RAISE * dt);
+      if (s.beam == BEAM_TOP) s = Scene();
+      break;
+    default:
+      break;
+  }
+}
+
+// Height of the next lit bar above y that a cat can jump to on this digit; y itself at the top.
+double nextPerch(const World& world, int digit, double y) {
+  for (int seg : {3, 6, 0}) {
+    const int top = DIGIT_Y + SEGMENTS[seg].cy - 5;
+    if (world.masks[digit] >> seg & 1 && top < y) return top;
+  }
+  return y;
+}
+
+void catLeap(Scene& s, double x, double y, ScenePhase phase) {
+  s.fromX = s.x;
+  s.fromY = s.y;
+  s.toX = x;
+  s.toY = y;
+  s.leap = 0;
+  s.dir = x < s.x ? -1 : 1;
+  setPhase(s, phase);
+}
+
+// A cat naps on a digit until it is lured down with a fish, or until its bed is taken apart.
+void stepCat(World& world, double dt) {
+  Scene& s = world.scene;
+  const int centre = DIGIT_X[s.digit] + 27;
+  const double edge = edgeOf(s.side);
+  s.moving = false;
+  s.timer += dt;
+
+  const Crew& crew = world.crews[s.digit];
+  const bool calm = s.phase == ScenePhase::Walk || s.phase == ScenePhase::Perch || s.phase == ScenePhase::Sleep ||
+                    s.phase == ScenePhase::Awake;
+  const bool noise = isRinging(world) || (crew.active && (!crew.climber || crew.job > 0 || crew.climber->phase != Phase::Shift));
+  if (calm && (noise || !(world.masks[s.digit] & 1))) {
+    if (s.helper) s.helper->phase = Phase::Leave;
+    s.helper = nullptr;
+    setPhase(s, s.y == FLOOR_Y ? ScenePhase::Run : ScenePhase::Startled);
+  }
+
+  switch (s.phase) {
+    case ScenePhase::Walk:
+      if (walkTo(s, centre + s.side * 34, dt * 0.6))
+        catLeap(s, centre + s.side * 10, nextPerch(world, s.digit, s.y), ScenePhase::Up);
+      break;
+    case ScenePhase::Up:
+    case ScenePhase::Down:
+    case ScenePhase::Off: {
+      const bool up = s.phase == ScenePhase::Up;
+      s.leap = std::min(1.0, s.leap + dt / (up ? 0.55 : 0.7));
+      const double p = s.leap;
+      s.x = s.fromX + (s.toX - s.fromX) * p;
+      s.y = s.fromY + (s.toY - s.fromY) * p - (up ? 56 : 72) * p * (1 - p);
+      if (p < 1) break;
+      s.x = s.toX;
+      s.y = s.toY;
+      setPhase(s, up ? ScenePhase::Perch : s.phase == ScenePhase::Down ? ScenePhase::Follow : ScenePhase::Sulk);
+      break;
+    }
+    case ScenePhase::Perch: {
+      if (s.timer < 0.4) break;
+      const double up = nextPerch(world, s.digit, s.y);
+      if (up < s.y) catLeap(s, s.x < centre ? centre + 10 : centre - 10, up, ScenePhase::Up);
+      else if (s.x != centre) walkTo(s, centre, dt * 0.4);
+      else if (s.timer > 2) setPhase(s, ScenePhase::Sleep);
+      break;
+    }
+    case ScenePhase::Sleep:
+      if (s.timer < s.nap) break;
+      s.helper = addHelper(world, Role::Lurer, s.side, centre + s.side * 40);
+      setPhase(s, ScenePhase::Awake);
+      break;
+    case ScenePhase::Awake:  // the fish has to be in place for a while before the cat gives in
+      s.dir = s.side;
+      if (s.helper->x != s.helper->target) {
+        s.timer = 0;
+      } else if (s.timer >= LURE_TIME) {
+        s.helper->phase = Phase::Leave;
+        s.helper = nullptr;
+        catLeap(s, centre + s.side * 24, FLOOR_Y, ScenePhase::Down);
+      }
+      break;
+    case ScenePhase::Startled:
+      if (s.timer >= 0.4) catLeap(s, centre + s.side * 46, FLOOR_Y, ScenePhase::Off);
+      break;
+    case ScenePhase::Sulk:  // one offended look back
+      s.dir = -s.side;
+      if (s.timer >= 0.8) setPhase(s, ScenePhase::Run);
+      break;
+    case ScenePhase::Follow:
+    case ScenePhase::Run:
+      if (walkTo(s, edge, s.phase == ScenePhase::Run ? dt * 1.7 : dt)) {
+        s = Scene();
+        return;
+      }
+      break;
+    default:
+      break;
+  }
+  s.anim = s.moving ? s.anim + dt : 0;
+}
+
+// Power cut: helmet lamps search the dark until somebody kicks the generator.
+void stepNight(World& world, bool busy, double dt) {
+  Scene& s = world.scene;
+  s.timer += dt;
+  if (busy || (s.phase == ScenePhase::Relight && s.timer >= NIGHT_RELIGHT)) {  // lights on, everybody out
+    for (Worker& w : world.workers)
+      if (w.role == Role::Searcher || w.role == Role::Kicker) w.phase = Phase::Leave;
+    s = Scene();
+    return;
+  }
+  if (s.phase == ScenePhase::Flicker && s.timer >= NIGHT_FLICKER) {
+    addHelper(world, Role::Searcher, -1, 70);
+    addHelper(world, Role::Searcher, 1, 240);
+    setPhase(s, ScenePhase::Dark);
+  } else if (s.phase == ScenePhase::Dark) {
+    if (!s.helper && s.timer >= NIGHT_SEARCH) s.helper = addHelper(world, Role::Kicker, -1, 138);
+    else if (s.helper && s.helper->x == s.helper->target) setPhase(s, ScenePhase::Kick);
+  } else if (s.phase == ScenePhase::Kick && s.timer >= NIGHT_KICK) {
+    setPhase(s, ScenePhase::Relight);
+  }
+}
+
+void stepSearcher(World& world, Worker& w, double dt) {  // look around, then somewhere else
+  if (w.timer > 0) {
+    w.timer -= dt;
+    return;
+  }
+  if (!walkTo(w, w.target, dt * 0.8)) return;
+  w.timer = 0.4 + random01(world.seed) * 0.6;
+  w.dir = -w.dir;
+  w.target = std::floor(30 + random01(world.seed) * 260 + 0.5);
+}
+
+void flyTo(Scene& s, double x, double y, ScenePhase phase) {
+  s.fromX = s.x;
+  s.fromY = s.y;
+  s.toX = x;
+  s.toY = y;
+  setPhase(s, phase);
+}
+
+bool fly(Scene& s, double seconds) {  // true on arrival
+  const double p = std::min(1.0, s.timer / seconds);
+  s.x = s.fromX + (s.toX - s.fromX) * p;
+  s.y = s.fromY + (s.toY - s.fromY) * p;
+  return p == 1;
+}
+
+// True while the UFO has the foreman, or he is busy staring at it.
+bool heldByUfo(const World& world, const Worker& foreman) {
+  const Scene& s = world.scene;
+  return s.kind == SceneKind::Ufo && (s.phase != ScenePhase::Flee || foreman.y < FLOOR_Y);
+}
+
+// A UFO takes the foreman away and brings him back in the next minute.
+void stepUfo(World& world, bool busy, const BigJob& job, int ticksLeft, double dt) {
+  Scene& s = world.scene;
+  Worker& foreman = world.workers.front();
+  const auto dismiss = [&s] {
+    if (s.helper) s.helper->phase = Phase::Leave;
+    s.helper = nullptr;
+  };
+  s.timer += dt;
+  if (s.phase != ScenePhase::Flee && (isRinging(world) || (busy && s.phase != ScenePhase::Away))) {  // needed at once
+    dismiss();
+    if (foreman.hidden) {  // walks in from the side
+      foreman.hidden = false;
+      foreman.x = edgeOf(foreman.x < 160 ? -1 : 1);
+      foreman.y = FLOOR_Y;
+    }
+    flyTo(s, -50, UFO_FAR, ScenePhase::Flee);
+  }
+  switch (s.phase) {
+    case ScenePhase::Arrive:
+      s.helper->lookUp = true;
+      if (fly(s, UFO_FLY)) setPhase(s, ScenePhase::Lift);
+      break;
+    case ScenePhase::Lift:
+      s.helper->lookUp = true;
+      if (s.timer < 0.6) break;
+      foreman.y = approach(foreman.y, UFO_HATCH, UFO_TOW * dt);
+      if (foreman.y > UFO_HATCH) break;
+      foreman.hidden = true;
+      flyTo(s, -50, UFO_FAR, ScenePhase::Gone);
+      break;
+    case ScenePhase::Gone:  // the witness shrugs
+      s.helper->lookUp = false;
+      if (!fly(s, UFO_OFF)) break;
+      dismiss();
+      s.minute = world.tick / MINUTE;
+      setPhase(s, ScenePhase::Away);
+      break;
+    case ScenePhase::Away: {  // the crew manages without him
+      bool working = false;
+      for (const Crew& c : world.crews) working |= c.active;
+      if (world.tick / MINUTE == s.minute || working) break;
+      if (ticksLeft < job.ticks + (EARLY + UFO_BACK_ROOM) * TICKS) break;
+      s.x = 370;
+      flyTo(s, foreman.x, UFO_HOVER, ScenePhase::Return);
+      break;
+    }
+    case ScenePhase::Return:
+      if (!fly(s, UFO_FLY)) break;
+      foreman.hidden = false;
+      foreman.dizzy = UFO_DIZZY;
+      setPhase(s, ScenePhase::Unload);
+      break;
+    case ScenePhase::Unload:
+      foreman.y = approach(foreman.y, UFO_FALL, UFO_TOW * dt);
+      if (foreman.y == UFO_FALL) flyTo(s, -50, UFO_FAR, ScenePhase::Drop);
+      break;
+    case ScenePhase::Drop:
+    case ScenePhase::Flee:
+      foreman.y = approach(foreman.y, FLOOR_Y, 220 * dt);
+      if (fly(s, UFO_OFF) && foreman.y == FLOOR_Y) s = Scene();
+      break;
+    default:
+      break;
+  }
+}
+
+// The digit the foreman supervises: the biggest upcoming change, or a repair. -1 if none.
+int foremanSite(const World& world, const BigJob& job, int ticksLeft) {
+  if (ticksLeft <= job.ticks + EARLY * TICKS) return job.digit;
+  for (int d = 0; d < 4; d++)
+    if (world.crews[d].active && world.crews[d].late) return d;
+  return -1;
+}
+
+void stepForeman(World& world, Worker& w, int site, const int next[4], double dt) {
+  w.lookUp = false;
+  if (w.dizzy > 0) w.dizzy -= dt;
+  if (heldByUfo(world, w)) {
+    w.lookUp = world.scene.phase == ScenePhase::Arrive;
+    w.timer = 1;
+    w.target = w.x;
+    return;
+  }
+  if (w.check > 0) {  // ticking off the job: stand still
+    w.check -= dt;
+    w.timer = 1;
+    return;
+  }
+  if (isRinging(world)) {  // blow the whistle, centre stage
+    if (walkTo(w, 160, dt)) w.dir = world.alarm->ticks / TICKS % 2 ? 1 : -1;
+    w.timer = 1;
+    return;
+  }
+  if (site >= 0) {
+    const Crew& crew = world.crews[site];
+    const uint8_t goal = DIGIT_MASK[next[site]];
+    if (!crew.active && world.masks[site] == goal) return;
+    int seg = 0;
+    if (crew.active) {
+      if (crew.job < crew.jobCount) seg = crew.jobs[crew.job].seg;
+    } else {
+      Job plan[7];
+      if (planJobs(world.masks[site], goal, plan)) seg = plan[0].seg;
+    }
+    const int side = site < 2 ? -1 : 1;
+    if (walkTo(w, DIGIT_X[site] + SEGMENTS[seg].ladder - side * 26, dt)) {
+      w.dir = side;
+      w.lookUp = crew.active && ((crew.climber && crew.climber->y < FLOOR_Y - 12) || (crew.rigger && crew.rigger->y > CRANE_TOP));
+    }
+    w.timer = 1;
+    w.target = w.x;
+    return;
+  }
+  const Scene& scene = world.scene;
+  if (scene.phase == ScenePhase::Caught || scene.phase == ScenePhase::Jump) {  // wake him up
+    if (walkTo(w, 160 - scene.side * 22, dt)) {
+      w.dir = scene.side;
+      w.lookUp = true;
+    }
+    w.timer = 1;
+    w.target = w.x;
+    return;
+  }
+  if (isTreat(scene.kind)) {
+    if (walkTo(w, 94, dt * 1.6)) w.dir = 1;
+    w.timer = 1;
+    w.target = w.x;
+    return;
+  }
+  if (scene.kind == SceneKind::Dance) {
+    walkTo(w, 160, dt * 1.6);
+    w.timer = 1;
+    w.target = w.x;
+    return;
+  }
+  if (world.scene.kind == SceneKind::Break) {  // stand by the beam
+    if (walkTo(w, BREAK_STAND, dt)) w.dir = 1;
+    w.timer = 1;
+    w.target = w.x;
+    return;
+  }
+  if (w.timer > 0) {
+    w.timer -= dt;
+    return;
+  }
+  if (walkTo(w, w.target, dt * 0.45)) {  // nothing to do: stroll
+    w.timer = 2 + random01(world.seed) * 5;
+    w.target = std::floor(30 + random01(world.seed) * 260 + 0.5);
+  }
+}
+
+void stepBanger(const World& world, Worker& w, double dt) {
+  if (!walkTo(w, DIGIT_X[w.digit] + 27, dt * 1.6)) return;
+  const double p = ((world.alarm->ticks + (w.digit % 2) * HOP / 2) % HOP) / double(HOP);
+  w.hop = 8 * 4 * p * (1 - p);
+}
+
+Worker* findSleeper(World& world, int digit) {
+  for (Worker& w : world.workers)
+    if (w.role == Role::Sleeper && w.digit == digit && w.phase != Phase::Leave) return &w;
+  return nullptr;
+}
+
+// One sleepy worker a minute comes in with a cup of coffee.
+void stepWake(World& world) {
+  if (!waking(world)) {
+    for (Worker& w : world.workers)
+      if (w.role == Role::Sleeper) w.phase = Phase::Leave;
+    return;
+  }
+  for (int i = 0; i < 4; i++) {
+    const auto& s = SLEEPERS[i];
+    if (untilAlarm(world) > WAKE - (i * 60 + 5) * TICKS || findSleeper(world, s.digit)) continue;
+    addHelper(world, Role::Sleeper, s.digit < 2 ? -1 : 1, s.x)->digit = s.digit;
+  }
+}
+
+bool ringsOn(const Alarm& alarm, int weekday) {
+  const bool weekend = weekday == 0 || weekday == 6;
+  return alarm.repeat == Repeat::Weekdays ? !weekend : alarm.repeat == Repeat::Weekend ? weekend : true;
+}
+
+void startRinging(World& world) {
+  world.alarm->state = AlarmState::Ringing;
+  if (world.alarm->repeat == Repeat::Once) world.alarm->enabled = false;
+  world.alarm->ticks = 0;
+  for (int d = 0; d < 4; d++) {
+    const int side = d < 2 ? -1 : 1;
+    if (Worker* sleeper = findSleeper(world, d)) {  // wide awake now
+      sleeper->role = Role::Banger;
+      sleeper->hop = 0;
+      continue;
+    }
+    addWorker(world, Role::Banger, side, edgeOf(side)).digit = d;
+  }
+}
+
+void stopRinging(World& world, AlarmState state) {
+  world.alarm->state = state;
+  for (Worker& w : world.workers) {
+    if (w.role != Role::Banger) continue;
+    w.phase = Phase::Leave;
+    w.hop = 0;
+  }
+}
+
+void stepAlarm(World& world) {
+  if (!world.alarm) return;
+  Alarm& a = *world.alarm;
+  if (a.state == AlarmState::Ringing && ++a.ticks >= RING_MAX) dismissAlarm(world);
+  const bool due = a.enabled && world.tick == a.minute * MINUTE && ringsOn(a, world.weekday);
+  const bool again = a.state == AlarmState::Snoozed && world.tick == a.until;
+  if (a.state != AlarmState::Ringing && (due || again)) startRinging(world);
+}
+}  // namespace
+
+const uint8_t DIGIT_MASK[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
+const Segment SEGMENTS[7] = {
+    {27, 5, false, 27},   // a
+    {49, 29, true, 36},   // b
+    {49, 77, true, 36},   // c
+    {27, 101, false, 27}, // d
+    {5, 77, true, 18},    // e
+    {5, 29, true, 18},    // f
+    {27, 53, false, 27},  // g
+};
+
+void digitsOf(int minutes, int out[4]) {
+  const int h = minutes / 60, m = minutes % 60;
+  out[0] = h / 10;
+  out[1] = h % 10;
+  out[2] = m / 10;
+  out[3] = m % 10;
+}
+
+int daysIn(int month) { return month == 2 ? 29 : month == 4 || month == 6 || month == 9 || month == 11 ? 30 : 31; }
+
+bool birthdayNames(const Birthday* list, int year, int month, int day, char* names, size_t size) {
+  const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+  const char* found[BIRTHDAYS];
+  int count = 0;
+  bool any = false;
+  for (int i = 0; i < BIRTHDAYS; i++) {
+    const Birthday& b = list[i];
+    // The 29th of February moves to the 1st of March if need be
+    if (!(b.day == day && b.month == month + 1) && !(b.day == 29 && b.month == 2 && !leap && day == 1 && month == 2)) continue;
+    any = true;
+    if (b.name[0]) found[count++] = b.name;
+  }
+  names[0] = 0;
+  size_t used = 0;
+  for (int i = 0; i < count && used < size; i++)
+    used += snprintf(names + used, size - used, "%s%s", i == 0 ? "" : i == count - 1 ? " UND " : ", ", found[i]);
+  return any;
+}
+
+WeatherKind weatherKind(int code) {
+  if (code <= 1) return WeatherKind::Clear;
+  if (code <= 3) return WeatherKind::Cloudy;
+  if (code >= 95) return WeatherKind::Thunder;
+  if (code == 45 || code == 48) return WeatherKind::Fog;
+  return (code >= 71 && code <= 77) || code == 85 || code == 86 ? WeatherKind::Snow : WeatherKind::Rain;
+}
+
+void resetWorld(World& world, double seconds) {
+  const int minutes = static_cast<int>(seconds / 60);
+  int digits[4];
+  digitsOf(minutes, digits);
+  world.workers.clear();
+  for (int d = 0; d < 4; d++) {
+    world.crews[d] = Crew();
+    world.masks[d] = DIGIT_MASK[digits[d]];
+  }
+  world.tick = minutes * MINUTE;
+  world.seed = 7;
+  world.alarm = nullptr;
+  world.surprises = nullptr;
+  world.scene = Scene();
+  addWorker(world, Role::Foreman, -1, 160);
+  const int32_t end = static_cast<int32_t>(seconds * TICKS);
+  while (world.tick < end) stepWorld(world);
+}
+
+void startSurprises(Surprises& s, uint32_t seed) {
+  s = Surprises();
+  s.seed = seed % 65536;
+  s.wait = pauseTicks(s);
+  s.last = static_cast<SceneKind>(static_cast<int>(random01(s.seed) * 4) + 1);
+  s.gagWait = gagPause(s);
+  s.lastGag = static_cast<SceneKind>(static_cast<int>(random01(s.seed) * 4) + 5);
+}
+
+void stepWorld(World& world) {
+  const int minutes = world.tick / MINUTE;
+  const int ticksLeft = MINUTE - world.tick % MINUTE;
+  int now[4], next[4];
+  digitsOf(minutes, now);
+  digitsOf((minutes + 1) % 1440, next);
+  for (Worker& w : world.workers) w.moving = false;
+  stepAlarm(world);
+  stepWake(world);
+
+  for (int d = 0; d < 4; d++) {
+    if (!world.crews[d].active) {
+      const uint8_t have = world.masks[d], current = DIGIT_MASK[now[d]], coming = DIGIT_MASK[next[d]];
+      if (have != current) {
+        startCrew(world, d, current, true, 0);  // the clock was changed: repair at once
+      } else if (have != coming) {
+        const Lead lead = planLead(d, have, coming);
+        const bool late = ticksLeft < lead.ticks;
+        if (ticksLeft <= lead.ticks) startCrew(world, d, coming, late, late ? 0 : lead.craneDelay);
+      }
+    }
+    if (world.crews[d].active) stepCrew(world, world.crews[d]);
+  }
+
+  const BigJob job = biggestJob(now, next);
+  const int site = foremanSite(world, job, ticksLeft);
+  const bool busy = site >= 0 || isRinging(world);
+  stepSurprises(world, job.ticks, ticksLeft);
+  for (Worker& w : world.workers) {
+    if (w.phase == Phase::Hoist) w.y = approach(w.y, CRANE_TOP, CRANE * DT);
+    else if (w.phase == Phase::Leave) walkTo(w, edgeOf(w.side), DT);
+    else if (w.role == Role::Banger) stepBanger(world, w, DT);
+    else if (w.role == Role::Porter || w.role == Role::Dancer || w.role == Role::Walker || w.role == Role::Guest) {
+      const bool porter = w.role == Role::Porter;
+      if (walkTo(w, w.target, porter ? DT : DT * 1.6) && !porter) w.dir = -w.side;
+    } else if (w.role == Role::Dozer) {
+      if (w.phase == Phase::Up) w.moving = true;
+      else if (w.y == FLOOR_Y) walkTo(w, w.target, DT);
+    } else if (w.role == Role::Sleeper) {
+      if (walkTo(w, w.target, DT * 0.5)) w.dir = w.target < 160 ? 1 : -1;
+    }
+    else if (w.role == Role::Searcher) stepSearcher(world, w, DT);
+    else if (w.role == Role::Lurer || w.role == Role::Kicker || w.role == Role::Witness) {
+      if (walkTo(w, w.target, w.role == Role::Witness ? DT * 1.4 : DT)) w.dir = -w.side;
+    }
+    if (w.role == Role::Foreman) {
+      stepForeman(world, w, site, next, DT);
+      if (ticksLeft == 1 && !heldByUfo(world, w))  // the last piece has just gone on, right on time
+        for (const Crew& c : world.crews)
+          if (c.active && !c.late) w.check = CHECK_TIME;
+    }
+    w.anim = w.moving ? w.anim + DT : 0;
+  }
+  switch (world.scene.kind) {
+    case SceneKind::Break: stepBreak(world, busy, DT); break;
+    case SceneKind::Cat: stepCat(world, DT); break;
+    case SceneKind::Night: stepNight(world, busy, DT); break;
+    case SceneKind::Ufo: stepUfo(world, busy, job, ticksLeft, DT); break;
+    case SceneKind::None: break;
+    default: stepGag(world, busy, DT); break;
+  }
+  world.workers.remove_if([](const Worker& w) {
+    return (w.phase == Phase::Leave && (w.x <= -OFFSCREEN || w.x >= SCREEN_W + OFFSCREEN)) ||
+           (w.phase == Phase::Hoist && w.y == CRANE_TOP);
+  });
+  world.tick = (world.tick + 1) % DAY;
+  if (world.tick == 0) world.weekday = (world.weekday + 1) % 7;
+}
+
+bool ringsSoon(const World& world) {
+  const Alarm& a = *world.alarm;
+  const bool tomorrow = world.tick > a.minute * MINUTE;
+  return a.enabled && ringsOn(a, (world.weekday + tomorrow) % 7);
+}
+
+double wakeLevel(const World& world) {
+  if (world.alarm && world.alarm->state != AlarmState::Idle) return 1;
+  return waking(world) ? 1 - untilAlarm(world) / static_cast<double>(WAKE) : 0;
+}
+
+void snoozeAlarm(World& world) {
+  if (world.alarm->state != AlarmState::Ringing) return;
+  world.alarm->until = (world.tick + SNOOZE) % DAY;
+  stopRinging(world, AlarmState::Snoozed);
+}
+
+void dismissAlarm(World& world) { stopRinging(world, AlarmState::Idle); }
+
+int alarmToneAt(int32_t ticks) {
+  const int note = TUNE[ticks / NOTE_TICKS % 32];
+  return note == WHISTLE ? (ticks % 4 < 2 ? 2350 : 2100) : note;
+}
+
+double alarmVolumeAt(int32_t ticks) { return std::min(1.0, 0.2 + ticks / (25.0 * TICKS)); }

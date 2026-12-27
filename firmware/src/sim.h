@@ -1,0 +1,143 @@
+// Clockworker simulation. A port of ../../src/logic.js; keep the two in step.
+// Plain C++ without Arduino, so test/parity.sh can compare it with the browser version.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <list>
+
+constexpr int SCREEN_W = 320, SCREEN_H = 240, FLOOR_Y = 222;
+constexpr int DIGIT_X[4] = {22, 86, 180, 244}, DIGIT_Y = 85;
+constexpr int TICKS = 60;  // simulation steps per second
+constexpr int32_t MINUTE = 60 * TICKS, DAY = 1440 * MINUTE;
+
+struct Segment { int cx, cy; bool vertical; int ladder; };
+extern const Segment SEGMENTS[7];
+extern const uint8_t DIGIT_MASK[10];
+
+enum class Role : uint8_t { Foreman, Climber, Carrier, Banger, Lurer, Rigger, Searcher, Kicker, Witness, Sleeper, Porter, Dozer, Dancer, Walker, Guest };
+enum class Phase : uint8_t { Shift, Fetch, Extend, Up, Work, Down, Collapse, Handoff, Queue, Leave, Lower, Hoist };
+enum class Repeat : uint8_t { Once, Daily, Weekdays, Weekend };
+enum class AlarmState : uint8_t { Idle, Ringing, Snoozed };
+
+struct Worker {
+  Role role;
+  int side;  // -1 = left edge, 1 = right edge
+  double x, y;
+  int dir;
+  Phase phase = Phase::Shift;
+  double timer = 0, ladder = 0, anim = 0, hop = 0;
+  bool moving = false, holding = false, hasLadder = false, ready = false;
+  int digit = 0;  // banger, sleeper
+  double target = 160, check = 0;  // foreman
+  bool lookUp = false;
+  bool cake = false;    // guest with the trolley: cake or beer
+  bool sooty = false;   // struck by lightning
+  bool hidden = false;  // foreman: aboard the UFO
+  double dizzy = 0;     // foreman: seconds left with his helmet on backwards
+};
+
+struct Job { uint8_t seg; bool add; };
+
+struct Crew {
+  bool active = false, late = false;
+  int digit = 0, side = 0, gap = 0;
+  uint8_t goal = 0;
+  Job jobs[7];
+  int jobCount = 0, job = 0;
+  Worker* climber = nullptr;  // null once done
+  Worker* rigger = nullptr;   // comes by crane for the top bar; null if not needed or done
+  int craneDelay = 0;         // ticks before the crane worker sets off
+  Worker* carriers[7];
+  int firstCarrier = 0, carrierCount = 0;  // waiting: [firstCarrier, carrierCount)
+};
+
+struct Alarm {
+  int minute = 420;
+  bool enabled = false;
+  Repeat repeat = Repeat::Once;
+  AlarmState state = AlarmState::Idle;
+  int32_t ticks = 0, until = 0;  // ringing for; end of snooze as time of day
+};
+
+// Surprises: rare scenes for the quiet part of a minute. They never touch the digits.
+enum class SceneKind : uint8_t { None, Break, Cat, Night, Ufo,       // played in this order, over and over
+                                 Drop, Doze, Dance, Rain,              // small gags, more often, also in turn
+                                 Beer, Cake };                         // on certain days, on the hour
+enum class ScenePhase : uint8_t {
+  Walk, Call, Lower, Eat, Warn, Raise,                             // lunch break (starts with Walk)
+  Up, Perch, Sleep, Awake, Down, Follow, Startled, Off, Sulk, Run,  // cat (starts with Walk)
+  Flicker, Dark, Kick, Relight,                                     // night shift
+  Arrive, Lift, Gone, Away, Return, Unload, Drop, Flee,             // UFO
+  Carry, Fall, Ouch, Pick, Enter, Ladder, Climb, Nap, Caught, Jump, Gather, Dance, Cloud, Rain, Clear,  // gags
+  Bring, Toast, Treat,  // beer or cake
+};
+
+struct Birthday {
+  char name[13] = "";  // in the characters of the screen font, may be empty
+  uint8_t day = 0;     // 0 = unused
+  uint8_t month = 1;
+};
+constexpr int BIRTHDAYS = 3;
+int daysIn(int month);  // 1-12; 29 for February
+// Who has a birthday? month is 0-11 here. false = nobody; names stays empty if they have none.
+bool birthdayNames(const Birthday* list, int year, int month, int day, char* names, size_t size);
+
+struct Surprises {
+  uint32_t seed = 0;
+  int32_t wait = 0;                    // ticks until the next one
+  int32_t gagWait = 0;
+  SceneKind last = SceneKind::None, lastGag = SceneKind::None;
+  SceneKind treat = SceneKind::None;   // beer or cake that is due
+  bool birthday = false;               // whoever knows the date sets both
+  char names[48] = "";
+  SceneKind wanted = SceneKind::None;  // to play next, instead of waiting
+};
+
+struct Scene {
+  SceneKind kind = SceneKind::None;  // None = nothing is being played
+  ScenePhase phase = ScenePhase::Walk;
+  double timer = 0;
+  double beam = 0;  // lunch break: height of the beam
+  int minute = 0;  // UFO: when it left with the foreman
+  // the cat; the UFO uses the positions too
+  int digit = 0, side = 0, dir = 1;
+  double nap = 0, x = 0, y = 0, leap = 0, fromX = 0, fromY = 0, toX = 0, toY = 0, anim = 0;
+  bool moving = false;
+  Worker* helper = nullptr;  // the extra worker who matters: with the fish, the generator, or as a witness
+};
+
+enum class WeatherKind : uint8_t { None, Clear, Cloudy, Fog, Rain, Snow, Thunder };
+WeatherKind weatherKind(int code);  // from the WMO weather code
+
+struct Weather {
+  WeatherKind kind = WeatherKind::None;  // None = unknown
+  int temp = 0;                          // whole degrees Celsius
+  bool day = true;
+};
+
+struct World {
+  int32_t tick = 0;
+  int weekday = 1;  // 0-6 from Sunday; set it for a repeating alarm
+  uint8_t masks[4] = {};
+  Crew crews[4];
+  std::list<Worker> workers;  // a list, because crews point into it
+  uint32_t seed = 7;
+  Alarm* alarm = nullptr;
+  Surprises* surprises = nullptr;
+  Weather weather;
+  Scene scene;
+  World() = default;
+  World(const World&) = delete;
+  World& operator=(const World&) = delete;
+};
+
+void digitsOf(int minutes, int out[4]);
+void resetWorld(World& world, double seconds);  // to a time of day; detaches alarm and surprises
+void startSurprises(Surprises& surprises, uint32_t seed);
+void stepWorld(World& world);
+bool ringsSoon(const World& world);  // the alarm is on and will ring within the next 24 hours
+double wakeLevel(const World& world);  // 0..1 during the last minutes before the alarm, 1 from then on
+void snoozeAlarm(World& world);
+void dismissAlarm(World& world);
+int alarmToneAt(int32_t ticks);       // Hz, 0 = silence
+double alarmVolumeAt(int32_t ticks);  // 0..1

@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clockworker</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+         justify-content: center; gap: 20px; background: #17191d; color: #d7dbe0; font: 14px system-ui, sans-serif; }
+  canvas { width: min(960px, 94vw, calc((100vh - 470px) * 4 / 3)); aspect-ratio: 4 / 3;
+           image-rendering: pixelated; touch-action: none; user-select: none; -webkit-user-select: none; border: 10px solid #08090b; border-radius: 6px; box-sizing: border-box; }
+  form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }
+  button, input, select { font: inherit; color: inherit; background: #262a31; border: 1px solid #444b56;
+                          border-radius: 5px; padding: 7px 11px; color-scheme: dark; }
+  button:hover { background: #323842; }
+  form { max-width: 94vw; }
+  #credit { margin: 0; font-size: 12px; opacity: .7; }
+  a { color: inherit; }
+  #sound { margin: 0; color: #ffc72e; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="320" height="240" role="img" aria-label="Clock whose digits are rebuilt by tiny workers"></canvas>
+<form id="controls">
+  <button type="button" id="next">Skip to next change</button>
+  <label>Set time <input type="time" id="time"></label>
+  <button type="button" id="live">Real time</button>
+  <label>Clock speed
+    <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+  </label>
+</form>
+<form id="alarm">
+  <label><input type="checkbox" id="alarmOn"> Alarm</label>
+  <input type="time" id="alarmTime" aria-label="Alarm time" required>
+  <select id="alarmRepeat" aria-label="Alarm days">
+    <option value="0">Once</option><option value="1">Daily</option>
+    <option value="2">Monday to Friday</option><option value="3">Weekends</option>
+  </select>
+  <button type="button" id="tryAlarm">Try alarm</button>
+  <button type="button" id="tryWake">Try wake-up</button>
+</form>
+<form id="surprises">
+  <span>Surprises:</span>
+  <button type="button" data-scene="break">Brotzeit</button>
+  <button type="button" data-scene="cat">Cat</button>
+  <button type="button" data-scene="night">Night shift</button>
+  <button type="button" data-scene="ufo">UFO</button>
+</form>
+<form id="gags">
+  <span>Gags:</span>
+  <button type="button" data-scene="drop">Dropped piece</button>
+  <button type="button" data-scene="doze">Nap</button>
+  <button type="button" data-scene="dance">Dance</button>
+  <button type="button" data-scene="rain">Rain</button>
+</form>
+<form id="days">
+  <span>Special days:</span>
+  <button type="button" data-scene="beer">Friday beer</button>
+  <button type="button" data-scene="cake">Birthday cake</button>
+  <button type="button" id="december">December</button>
+</form>
+<form id="birthdays">
+  Birthdays:
+  <span><input type="text" placeholder="Name" maxlength="12" size="10" aria-label="Name 1"> <input type="date" aria-label="Birthday 1"></span>
+  <span><input type="text" placeholder="Name" maxlength="12" size="10" aria-label="Name 2"> <input type="date" aria-label="Birthday 2"></span>
+  <span><input type="text" placeholder="Name" maxlength="12" size="10" aria-label="Name 3"> <input type="date" aria-label="Birthday 3"></span>
+</form>
+<form id="weather">
+  <label>Weather in <input type="text" id="town" placeholder="Town or postcode" maxlength="40" size="18"></label>
+  <button>Show</button>
+  <label>or try <select id="tryWeather">
+    <option value="">real weather</option>
+    <option value="0 24 1">Sun</option><option value="0 9 0">Clear night</option><option value="3 14 1">Clouds</option>
+    <option value="45 4 1">Fog</option><option value="63 11 1">Rain</option><option value="73 -3 1">Snow</option>
+    <option value="95 19 1">Thunderstorm</option>
+  </select></label>
+  <span id="place"></span>
+</form>
+<p id="credit">Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a></p>
+<p id="sound" hidden>Click anywhere on the page to allow the alarm sound.</p>
+<script src="src/logic.js"></script>
+<script src="src/render.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const ctx = $('screen').getContext('2d');
+  const rect = (x, y, w, h, color) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); };
+  const DAY = 86400;
+  let speed = $('speed').value = '1';
+
+  // Real time, or a test time running from an anchor.
+  let anchor = null; // { real, shown, date }: seconds, seconds since midnight of date, Date
+  function shownNow() { // { seconds since midnight, date }
+    if (anchor) {
+      const total = anchor.shown + (Date.now() / 1000 - anchor.real) * Number($('speed').value);
+      const date = new Date(anchor.date);
+      date.setDate(date.getDate() + Math.floor(total / DAY));
+      return { seconds: total % DAY, date };
+    }
+    const n = new Date();
+    return { seconds: n.getHours() * 3600 + n.getMinutes() * 60 + n.getSeconds() + n.getMilliseconds() / 1000, date: n };
+  }
+
+  // Alarm settings survive a reload
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('clockworker-alarm')) || {}; } catch { /* start with defaults */ }
+  const alarm = Clockworker.createAlarm(Number.isInteger(saved.minute) ? saved.minute : 420, !!saved.enabled,
+    [1, 2, 3].includes(saved.repeat) ? saved.repeat : 0);
+
+  const surprises = Clockworker.createSurprises(Date.now()); // about every one to three hours
+
+  // Weather: the town goes to Open-Meteo to find its position, then only the position is sent.
+  let town = '', realWeather = null, weatherAt = 0, lookup = 0;
+  try { town = localStorage.getItem('clockworker-town') || ''; } catch { /* none */ }
+  $('town').value = town;
+  async function getJson(url) {
+    const answer = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!answer.ok) throw new Error(answer.status);
+    return answer.json();
+  }
+  async function loadWeather() {
+    const mine = ++lookup; // a newer request wins
+    if (!town) { realWeather = null; $('place').textContent = ''; return; }
+    try {
+      const found = await getJson('https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&format=json&name=' + encodeURIComponent(town));
+      if (mine !== lookup) return;
+      const p = found.results && found.results[0];
+      if (!p) { realWeather = null; $('place').textContent = 'Town not found'; return; }
+      const { current } = await getJson(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,weather_code,is_day`);
+      if (mine !== lookup) return;
+      realWeather = { kind: Clockworker.weatherKind(current.weather_code), temp: Math.round(current.temperature_2m), day: !!current.is_day };
+      weatherAt = Date.now();
+      $('place').textContent = [p.name, p.admin1, p.country].filter(Boolean).join(', ');
+    } catch {
+      if (mine === lookup) $('place').textContent = 'No connection to the weather service';
+    }
+  }
+  function currentWeather() {
+    if ($('tryWeather').value) {
+      const [code, temp, day] = $('tryWeather').value.split(' ').map(Number);
+      return { kind: Clockworker.weatherKind(code), temp, day: !!day };
+    }
+    return Date.now() - weatherAt < 2 * 3600 * 1000 ? realWeather : null; // too old to be true
+  }
+  $('tryWeather').value = '';
+  $('weather').onsubmit = e => {
+    e.preventDefault();
+    town = $('town').value.trim();
+    $('tryWeather').value = '';
+    try { localStorage.setItem('clockworker-town', town); } catch { /* not saved */ }
+    loadWeather();
+  };
+  loadWeather();
+  setInterval(loadWeather, 15 * 60 * 1000);
+
+  let world;
+  function newWorld(seconds) {
+    world = Clockworker.createWorld(seconds);
+    alarm.state = 'idle';
+    world.alarm = alarm;
+    world.surprises = surprises;
+  }
+  function setTime(seconds, date = new Date()) { // null = real time
+    anchor = seconds === null ? null : { real: Date.now() / 1000, shown: seconds, date };
+    newWorld(shownNow().seconds);
+  }
+  function parseTime(text) {
+    const [h, m, s = 0] = text.split(':').map(Number);
+    return h * 3600 + m * 60 + s;
+  }
+
+  // ?t=HH:MM or ?t=HH:MM:SS starts at a given time
+  const t = new URLSearchParams(location.search).get('t') || '';
+  setTime(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(t) ? parseTime(t) : null);
+
+  $('next').onclick = () => { // jump to one second before the next crew sets off
+    const { seconds: now, date } = shownNow();
+    const start = m => (m + 1) * 60 - Clockworker.leadSeconds(m % 1440) - 1;
+    const minute = Math.floor(now / 60);
+    setTime(start(minute) > now ? start(minute) : start(minute + 1), date);
+  };
+  for (const button of document.querySelectorAll('[data-scene]')) button.onclick = () => {
+    const name = surprises.wanted = button.dataset.scene;
+    const { seconds: now, date } = shownNow();
+    let minute = Math.floor(now / 60);
+    if (Clockworker.canPlay(world, name)) return; // starts by itself
+    // Too late in this minute: jump to the quiet start of the next one that suits
+    do { minute++; newWorld(minute % 1440 * 60 + 1); } while (!Clockworker.canPlay(world, name));
+    setTime(minute * 60 + 1, date);
+  };
+  $('surprises').onsubmit = $('gags').onsubmit = $('days').onsubmit = $('birthdays').onsubmit = e => e.preventDefault();
+  $('december').onclick = () => setTime(shownNow().seconds, new Date(new Date().getFullYear(), 11, 24));
+  // Three birthdays, stored as { name, date: 'YYYY-MM-DD' }; the year does not matter
+  const birthdayRows = [...document.querySelectorAll('#birthdays span')].map(row => row.querySelectorAll('input'));
+  let birthdays = [];
+  try {
+    birthdays = JSON.parse(localStorage.getItem('clockworker-birthdays')) ||
+      [{ name: '', date: localStorage.getItem('clockworker-birthday') || '' }]; // from the earlier single field
+  } catch { /* none */ }
+  birthdayRows.forEach(([name, date], i) => { if (birthdays[i]) { name.value = birthdays[i].name; date.value = birthdays[i].date; } });
+  function readBirthdays() {
+    birthdays = birthdayRows.map(([name, date]) => ({ name: name.value.trim(), date: date.value }));
+  }
+  $('birthdays').oninput = () => {
+    readBirthdays();
+    try { localStorage.setItem('clockworker-birthdays', JSON.stringify(birthdays)); } catch { /* not saved */ }
+  };
+  readBirthdays();
+  function screenName(name) { // only what the screen font has; other accents are dropped
+    return [...name.normalize('NFC').toUpperCase()].map(c => /[A-ZÄÖÜ]/.test(c) ? c : c.normalize('NFD')[0])
+      .filter(c => /[A-ZÄÖÜ0-9 .-]/.test(c)).join('').slice(0, 12);
+  }
+  function updateBirthday(date) {
+    const list = birthdays.filter(b => b.date).map(b => {
+      const [, month, day] = b.date.split('-').map(Number);
+      return { name: screenName(b.name), day, month };
+    });
+    const names = Clockworker.birthdayNames(list, { year: date.getFullYear(), month: date.getMonth(), day: date.getDate() });
+    surprises.birthday = names !== null;
+    surprises.names = names ?? (list.length ? list[0].name : ''); // the cake button congratulates the first one
+  }
+  $('live').onclick = () => { $('speed').value = speed = '1'; setTime(null); };
+  $('time').onchange = e => { if (e.target.value) setTime(parseTime(e.target.value)); };
+  function setSpeed(chosen) { // keep the shown time continuous across a speed change
+    $('speed').value = speed;
+    const { seconds: shown, date } = shownNow();
+    $('speed').value = speed = chosen;
+    anchor = { real: Date.now() / 1000, shown, date };
+  }
+  $('speed').onchange = e => setSpeed(e.target.value);
+  $('controls').onsubmit = e => e.preventDefault();
+
+  const alarmActive = () => alarm.enabled || alarm.state !== 'idle';
+  let shownEnabled;
+  function showAlarm() {
+    shownEnabled = alarm.enabled;
+    $('alarmOn').checked = alarmActive();
+    $('alarmRepeat').value = alarm.repeat;
+    $('alarmTime').value = [Math.floor(alarm.minute / 60), alarm.minute % 60].map(n => String(n).padStart(2, '0')).join(':');
+    try { localStorage.setItem('clockworker-alarm', JSON.stringify({ minute: alarm.minute, enabled: alarm.enabled, repeat: alarm.repeat })); } catch { /* not saved */ }
+  }
+  $('alarmOn').onchange = e => {
+    alarm.enabled = e.target.checked;
+    if (!alarm.enabled) Clockworker.dismissAlarm(world);
+    showAlarm();
+  };
+  $('alarmTime').onchange = e => {
+    if (e.target.value) alarm.minute = parseTime(e.target.value) / 60;
+    showAlarm();
+  };
+  $('alarmRepeat').onchange = e => {
+    alarm.repeat = Number(e.target.value);
+    showAlarm();
+  };
+  function tryAlarm(lead) { // some seconds before it goes off, on the next day it rings
+    const date = new Date();
+    while (!Clockworker.ringsOn(alarm, date.getDay())) date.setDate(date.getDate() + 1);
+    alarm.enabled = true;
+    showAlarm();
+    if (alarm.minute * 60 < lead) date.setDate(date.getDate() - 1); // starts before midnight
+    setTime((alarm.minute * 60 - lead + DAY) % DAY, date);
+  }
+  $('tryAlarm').onclick = () => { wakePreview = false; tryAlarm(6); };
+  // The whole wake-up at 4x speed, with the darkened screen of the real clock
+  let wakePreview = false;
+  $('tryWake').onclick = () => {
+    tryAlarm(Clockworker.WAKE / Clockworker.TICKS);
+    setSpeed('4');
+    wakePreview = true;
+  };
+  function showWakePreview() {
+    if (!wakePreview) { $('screen').style.filter = ''; return; }
+    const ringing = alarm.state === 'ringing';
+    if (ringing && speed !== '1') setSpeed('1'); // so that the tune sounds right
+    if (!Clockworker.waking(world) && alarm.state === 'idle') wakePreview = false;
+    $('screen').style.filter = wakePreview ? `brightness(${0.25 + 0.75 * Clockworker.wakeLevel(world)})` : '';
+  }
+  $('alarm').onsubmit = e => e.preventDefault();
+  showAlarm();
+
+  // Touchscreen: tap = snooze, hold = off
+  let hold = 0;
+  const screen = $('screen');
+  screen.onpointerdown = () => {
+    clearTimeout(hold);
+    hold = setTimeout(() => { hold = 0; Clockworker.dismissAlarm(world); }, 800);
+  };
+  screen.onpointerup = () => {
+    if (hold) Clockworker.snoozeAlarm(world);
+    clearTimeout(hold);
+    hold = 0;
+  };
+  screen.onpointercancel = screen.onpointerleave = () => { clearTimeout(hold); hold = 0; };
+  screen.oncontextmenu = e => e.preventDefault();
+
+  // One square-wave voice, like a tone pin on the ESP32. Browsers need a click first.
+  let audio = null, osc, gain;
+  function unlockSound() {
+    if (!audio) {
+      audio = new AudioContext();
+      osc = new OscillatorNode(audio, { type: 'square' });
+      gain = new GainNode(audio, { gain: 0 });
+      osc.connect(gain).connect(audio.destination);
+      osc.start();
+    }
+    if (audio.state !== 'running') audio.resume();
+  }
+  addEventListener('pointerdown', unlockSound);
+  addEventListener('keydown', unlockSound);
+  function playSound() {
+    const ready = !!audio && audio.state === 'running';
+    $('sound').hidden = ready || !alarmActive();
+    if (!ready) return;
+    const hz = Clockworker.alarmTone(world);
+    if (hz) osc.frequency.setValueAtTime(hz, audio.currentTime);
+    gain.gain.setTargetAtTime(hz ? 0.15 * Clockworker.alarmVolume(world) : 0, audio.currentTime, 0.004);
+  }
+
+  function update() { // bring the simulation and sound up to the shown time
+    const { seconds: shown, date } = shownNow();
+    updateBirthday(date);
+    world.weather = currentWeather();
+    let behind = Math.floor(shown * Clockworker.TICKS) - world.tick;
+    if (behind < -DAY / 2 * Clockworker.TICKS) behind += DAY * Clockworker.TICKS; // midnight
+    // Catch up tick by tick; after a long sleep or a clock change, start afresh.
+    if (behind > 600 * Clockworker.TICKS || behind < -Clockworker.TICKS) newWorld(shown);
+    else for (; behind > 0; behind--) Clockworker.step(world);
+    world.weekday = date.getDay();
+    if (shownEnabled !== alarm.enabled || $('alarmOn').checked !== alarmActive()) showAlarm(); // it rang or was stopped
+    showWakePreview();
+    playSound();
+    return { shown, date };
+  }
+
+  function frame() {
+    const { shown, date } = update();
+    renderClockworker(rect, world, Math.floor(shown), {
+      year: date.getFullYear(), month: date.getMonth(), day: date.getDate(), weekday: date.getDay(),
+    });
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  setInterval(update, 1000); // animation frames stop in a hidden tab; the alarm must not
+</script>
+</body>
+</html>

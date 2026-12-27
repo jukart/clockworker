@@ -1,0 +1,37 @@
+# Clockworker case
+
+About 95 mm wide and 125 mm tall. `clockworker_case.scad` is the editable model, `stl/` holds the parts
+in print orientation, and `build.sh` exports them again after a change.
+
+| File | Colour | Notes |
+|---|---|---|
+| front, rear | orange | 3 walls, 20 % infill |
+| hat, badge | yellow | 15 % infill; the badge frames the light sensor opening |
+| head, hands, bum | skin | 15 % infill |
+| trousers | blue | glue on over the speaker holes |
+| boots, moustache | brown | **boots: 100 % infill**, the weight keeps him upright |
+| belt, pupils | black | |
+| eyes | white | |
+| pins | any | hold the head |
+
+PLA, 0.2 mm layers, no supports.
+
+You also need: 4 screws M3 x 16 (not longer), super glue, rubber feet for the soles and, for the alarm,
+an 8 ohm speaker, 40 mm round and at most 12 mm deep, with a 1.25 mm 2-pin plug.
+
+## Print first
+
+Print `front` and lay the board in it: the four holes, the USB opening and the small light sensor
+opening must line up. Fit settings are at the
+top of the model (`usb_y0`, `usb_y1`, `clearance`, `speaker_d`).
+
+## Assembly
+
+1. Glue the speaker into the ring inside `rear`, facing the holes. Plug it into SPEAK.
+2. Lay the board in `front`, screen down, USB at the opening. Put `rear` on and screw it together from behind.
+   Tighten gently: the screws cut their own thread.
+3. Glue the head to the **rear half only**, with the two pins, so the case can still be opened. Add hat and face.
+4. Glue on hands, badge, belt, trousers and bum. Press the body into the boots; add a drop of glue if loose.
+
+The small hole at the back, next to the trousers, leads to the BOOT button (short press: play the next surprise; hold for 3 seconds: Wi-Fi reset).
+The USB cable leaves on his right-hand side (left when seen from the front).

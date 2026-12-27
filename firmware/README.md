@@ -1,0 +1,55 @@
+# Clockworker firmware
+
+For the ESP32-2432S028R ("Cheap Yellow Display"). The ILI9341 and ST7789 versions are detected automatically.
+
+## Flash
+
+1. Install PlatformIO once: `uv tool install platformio`
+2. Connect the board with a USB **data** cable.
+3. In this folder: `pio run -t upload`, then `pio device monitor` to see messages.
+
+If no port shows up, install the CH340 USB driver. If the upload does not start, hold BOOT while it connects.
+
+## First start
+
+The clock opens a hotspot and shows its password. Join it with a phone, open 192.168.4.1 and enter
+the home Wi-Fi (2.4 GHz only). To change networks later, use WLAN > NEU EINRICHTEN on the screen;
+the old network stays stored until the new one works. Holding the BOOT button for 3 seconds forgets the network.
+
+## Use
+
+- Tap the screen: menu with alarm (WECKER: once, daily, Monday to Friday or weekends), brightness (HELLIGKEIT), weather (WETTER), birthdays (GEBURTSTAGE) and Wi-Fi (WLAN). Holding + or - counts faster.
+- While ringing: tap = snooze 5 minutes, hold = off. Holding also cancels a snooze.
+- During the 5 minutes before the alarm, a dimmed screen slowly gets brighter.
+- Every one to three hours there is a small surprise: a lunch break on a steel beam, a cat, a power cut or a UFO. Small gags come every 20 to 40 minutes.
+- Fridays at 16, 17 and 18 o'clock there is beer; in December there are Santa hats and a tree. On birthdays there is a cake every hour from 8 to 20 o'clock.
+- For all of these the digits still finish on time. A short press on BOOT plays the next surprise (not the gags) in the next quiet moment, usually within a minute.
+- Alarm sound needs an 8 ohm speaker on the SPEAK connector.
+- The screen dims in a dark room. Until the light sensor has noticed darkness once, it dims from 22:00 to 6:00.
+
+Brightness page:
+
+- TAG and NACHT set the normal and the dimmed brightness. NACHT is previewed for two seconds.
+- DUNKEL AB is the sensor limit. Note SENSOR with the light on and off, and choose a value in between.
+
+Weather page:
+
+- ORT ÄNDERN opens a keyboard for the town or postcode. The page then shows which place was found; if it is the wrong one, try the postcode. An empty town switches the weather off.
+- The data comes from Open-Meteo.com over an encrypted connection, every 15 minutes. The service receives the town and its position.
+
+Birthdays page:
+
+- Up to three entries. Tap one to set the name, day and month, then FERTIG to store it. The name can be left empty.
+- Without a tap for 30 seconds the clock comes back, and an entry that was not finished is dropped.
+- Birthdays on 29 February are celebrated on 1 March in other years.
+
+Time zone, fallback hours and screen rotation are at the top of `src/main.cpp`.
+
+## Code
+
+- `src/sim.*` port of `../src/logic.js`; `src/scene.*` port of `../src/render.js`
+- `src/main.cpp` everything specific to the board
+- `src/weather.*` fetches the weather in the background; `src/weather_text.h` reads the answers
+- `test/weather.cpp` checks reading the answers and the umlauts
+- `test/dimmer.cpp` checks the dimming rules
+- `test/parity.sh` checks that the firmware moves and draws exactly like the browser version
