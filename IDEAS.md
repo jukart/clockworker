@@ -102,10 +102,6 @@ Nothing below is built yet.
 - **Case:** measure the board before printing, then print and check the fit.
 - **Battery operation:** only talked about so far. The case has no space for a battery.
 
-## Project
-
-- **Backup:** the project is in git, but only on this computer.
-
 ## Decided against
 
 - **New Year fireworks:** built, then removed again.
