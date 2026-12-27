@@ -29,6 +29,7 @@ static WiFiManager wifi;
 static Preferences prefs;
 static World world;
 static Alarm alarmClock;
+static Timer timer;
 static Surprises surprises;  // about every one to three hours
 static Light light;
 static Dimmer dimmer;
@@ -86,22 +87,24 @@ static bool roomIsDark(bool nightByClock) {
 
 // --- Sound: its own task, so drawing cannot make the tune stumble ------------
 
-static volatile bool soundOn = false;
+enum Sound { Silence, AlarmTune, TimerBeeps };
+static volatile Sound sound = Silence;
 
 static void soundTask(void*) {
   uint32_t start = 0;
   int playing = 0;
-  bool was = false;
+  Sound was = Silence;
   while (true) {
-    const bool on = soundOn;
-    if (on && !was) start = millis();
-    was = on;
+    const Sound now = sound;
+    if (now != was) start = millis();
+    was = now;
     const int32_t ticks = (millis() - start) * TICKS / 1000;
-    const int hz = on ? alarmToneAt(ticks) : 0;
+    const int hz = now == AlarmTune ? alarmToneAt(ticks) : now == TimerBeeps ? timerToneAt(ticks) : 0;
+    const double volume = now == TimerBeeps ? timerVolumeAt(ticks) : alarmVolumeAt(ticks);
     if (hz != playing) {
       if (hz) ledcChangeFrequency(SPEAKER_PIN, hz, 10);
       // A narrower pulse is quieter; 512 of 1024 is the loudest
-      ledcWrite(SPEAKER_PIN, hz ? static_cast<uint32_t>(512 * alarmVolumeAt(ticks) * alarmVolumeAt(ticks)) : 0);
+      ledcWrite(SPEAKER_PIN, hz ? static_cast<uint32_t>(512 * volume * volume) : 0);
       playing = hz;
     }
     vTaskDelay(pdMS_TO_TICKS(10));
@@ -203,6 +206,30 @@ static void pressButton(Button b, bool fast) {
       page = typingName ? Page::Birthday : Page::Weather;
       return;
     }
+    case Button::OpenTimer: page = Page::Timer; return;
+    case Button::TimerStart:
+      if (timer.state == TimerState::Idle) {
+        startTimer(timer);
+        if (prefs.getInt("timer", 5) != timer.minutes) prefs.putInt("timer", timer.minutes);
+        closePage();  // to watch the worker with the sign
+      } else {
+        stopTimer(timer);
+      }
+      return;
+    case Button::TimerDown:
+    case Button::TimerUp:
+    case Button::Timer3:
+    case Button::Timer5:
+    case Button::Timer10:
+    case Button::Timer15:
+    case Button::Timer30: {
+      static const int presets[] = {3, 5, 10, 15, 30};
+      if (timer.state != TimerState::Idle) return;  // not shown while it runs
+      if (b == Button::TimerDown) timer.minutes = max(1, timer.minutes - minuteStep);
+      else if (b == Button::TimerUp) timer.minutes = min(99, timer.minutes + minuteStep);
+      else timer.minutes = presets[static_cast<int>(b) - static_cast<int>(Button::Timer3)];
+      return;
+    }
     case Button::OpenBirthdays: page = Page::Birthdays; return;
     case Button::Birthday1:
     case Button::Birthday2:
@@ -270,7 +297,10 @@ static void handleTouch() {
     consumed = false;
     downAt = now;
     usedAt = now;
-    if (page != Page::Clock) {
+    if (timer.state == TimerState::Ringing && alarmClock.state != AlarmState::Ringing) {  // a tap anywhere stops it
+      stopTimer(timer);
+      consumed = true;
+    } else if (page != Page::Clock) {
       consumed = true;
       pressedKey = page == Page::Keyboard ? keyAt(x, y) : 0;
       typeKey(pressedKey);
@@ -297,6 +327,7 @@ static void handleTouch() {
     }
     const bool repeats = (pressed >= Button::HourUp && pressed <= Button::MinuteDown) ||
                          (pressed >= Button::DayDown && pressed <= Button::LimitUp) || pressed == Button::KeyErase ||
+                         pressed == Button::TimerDown || pressed == Button::TimerUp ||
                          (pressed >= Button::BirthDayDown && pressed <= Button::BirthMonthUp);
     if (repeats && static_cast<int32_t>(now - repeatAt) >= 0) {
       pressButton(pressed, now - downAt > 1500);
@@ -305,7 +336,8 @@ static void handleTouch() {
   }
   // The Wi-Fi setup takes longer and has its own time limit
   const bool idle = page != Page::WifiSetup && millis() - usedAt > PAGE_TIMEOUT_MS;
-  if (page != Page::Clock && (idle || alarmClock.state == AlarmState::Ringing)) closePage();
+  const bool timeUp = timer.state == TimerState::Ringing && page != Page::WifiSetup;
+  if (page != Page::Clock && (idle || timeUp || alarmClock.state == AlarmState::Ringing)) closePage();
 }
 
 // --- Wi-Fi and time ---------------------------------------------------------------
@@ -402,6 +434,7 @@ void setup() {
   prefs.begin("clockworker");
   loadLight();
   loadBirthdays();
+  timer.minutes = constrain(prefs.getInt("timer", 5), 1, 99);
   setLight(light.day);
   showMessage({"CLOCKWORKER", "WLAN WIRD VERBUNDEN"});
 
@@ -452,6 +485,7 @@ void loop() {
     resetWorld(world, tick / static_cast<double>(TICKS));
     world.alarm = &alarmClock;
     world.surprises = &surprises;
+    world.timer = &timer;
     running = true;
   } else {
     for (; behind > 0; behind--) stepWorld(world);
@@ -462,19 +496,20 @@ void loop() {
   world.weather = weather.now;
 
   handleTouch();
-  const bool ringing = alarmClock.state == AlarmState::Ringing;
-  soundOn = ringing;
+  const bool timeUp = timer.state == TimerState::Ringing;
+  sound = alarmClock.state == AlarmState::Ringing ? AlarmTune : timeUp ? TimerBeeps : Silence;
   if (page == Page::Clock) saveAlarmIfChanged();
   const bool night = local.tm_hour >= NIGHT_FROM || local.tm_hour < NIGHT_TO;
   const bool dim = roomIsDark(night);
   const bool previewNight = page == Page::Light && static_cast<int32_t>(nightPreviewUntil - millis()) > 0;
   int percent = light.day;
   if (previewNight) percent = light.night;
-  else if (dim && page == Page::Clock)  // slowly up to the day brightness before the alarm
+  else if (dim && page == Page::Clock && !timeUp)  // slowly up to the day brightness before the alarm
     percent = light.night + static_cast<int>((light.day - light.night) * wakeLevel(world));
   setLight(percent);
 
-  if (page == Page::Menu) drawMenuPage(alarmClock, light, wifiInfo(), weather, birthdays, pressed);
+  if (page == Page::Menu) drawMenuPage(alarmClock, timer, light, wifiInfo(), weather, birthdays, pressed);
+  else if (page == Page::Timer) drawTimerPage(timer, pressed);
   else if (page == Page::Birthdays) drawBirthdaysPage(birthdays, pressed);
   else if (page == Page::Birthday) drawBirthdayPage(draft, !birthdays[draftIndex].day, pressed);
   else if (page == Page::Weather) drawWeatherPage(weather, pressed);

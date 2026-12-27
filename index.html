@@ -7,7 +7,7 @@
 <style>
   body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center;
          justify-content: center; gap: 20px; background: #17191d; color: #d7dbe0; font: 14px system-ui, sans-serif; }
-  canvas { width: min(960px, 94vw, calc((100vh - 470px) * 4 / 3)); aspect-ratio: 4 / 3;
+  canvas { width: min(960px, 94vw, calc((100vh - 520px) * 4 / 3)); aspect-ratio: 4 / 3;
            image-rendering: pixelated; touch-action: none; user-select: none; -webkit-user-select: none; border: 10px solid #08090b; border-radius: 6px; box-sizing: border-box; }
   form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }
   button, input, select { font: inherit; color: inherit; background: #262a31; border: 1px solid #444b56;
@@ -38,6 +38,10 @@
   </select>
   <button type="button" id="tryAlarm">Try alarm</button>
   <button type="button" id="tryWake">Try wake-up</button>
+</form>
+<form id="timer">
+  <label>Timer <input type="number" id="timerMinutes" min="1" max="99" value="5" required></label> minutes
+  <button id="timerStart">Start</button>
 </form>
 <form id="surprises">
   <span>Surprises:</span>
@@ -106,6 +110,17 @@
   const alarm = Clockworker.createAlarm(Number.isInteger(saved.minute) ? saved.minute : 420, !!saved.enabled,
     [1, 2, 3].includes(saved.repeat) ? saved.repeat : 0);
 
+  const timer = Clockworker.createTimer();
+  try { timer.minutes = Math.min(99, Math.max(1, Math.floor(localStorage.getItem('clockworker-timer')) || 5)); } catch { /* 5 */ }
+  $('timerMinutes').value = timer.minutes;
+  $('timer').onsubmit = e => { // the button starts or stops
+    e.preventDefault();
+    if (timer.state !== 'idle') { Clockworker.stopTimer(timer); return; }
+    timer.minutes = Number($('timerMinutes').value);
+    Clockworker.startTimer(timer);
+    try { localStorage.setItem('clockworker-timer', timer.minutes); } catch { /* not saved */ }
+  };
+
   const surprises = Clockworker.createSurprises(Date.now()); // about every one to three hours
 
   // Weather: the town goes to Open-Meteo to find its position, then only the position is sent.
@@ -158,6 +173,7 @@
     alarm.state = 'idle';
     world.alarm = alarm;
     world.surprises = surprises;
+    world.timer = timer;
   }
   function setTime(seconds, date = new Date()) { // null = real time
     anchor = seconds === null ? null : { real: Date.now() / 1000, shown: seconds, date };
@@ -282,6 +298,8 @@
   const screen = $('screen');
   screen.onpointerdown = () => {
     clearTimeout(hold);
+    hold = 0;
+    if (timer.state === 'ringing' && alarm.state !== 'ringing') { Clockworker.stopTimer(timer); return; }
     hold = setTimeout(() => { hold = 0; Clockworker.dismissAlarm(world); }, 800);
   };
   screen.onpointerup = () => {
@@ -308,13 +326,15 @@
   addEventListener('keydown', unlockSound);
   function playSound() {
     const ready = !!audio && audio.state === 'running';
-    $('sound').hidden = ready || !alarmActive();
+    $('sound').hidden = ready || !(alarmActive() || timer.state !== 'idle');
     if (!ready) return;
-    const hz = Clockworker.alarmTone(world);
+    const alarmFirst = alarm.state === 'ringing';
+    const hz = alarmFirst ? Clockworker.alarmTone(world) : Clockworker.timerTone(timer);
     if (hz) osc.frequency.setValueAtTime(hz, audio.currentTime);
-    gain.gain.setTargetAtTime(hz ? 0.15 * Clockworker.alarmVolume(world) : 0, audio.currentTime, 0.004);
+    gain.gain.setTargetAtTime(hz ? 0.15 * (alarmFirst ? Clockworker.alarmVolume(world) : Clockworker.timerVolume(timer)) : 0, audio.currentTime, 0.004);
   }
 
+  let updatedAt = Date.now();
   function update() { // bring the simulation and sound up to the shown time
     const { seconds: shown, date } = shownNow();
     updateBirthday(date);
@@ -322,10 +342,15 @@
     let behind = Math.floor(shown * Clockworker.TICKS) - world.tick;
     if (behind < -DAY / 2 * Clockworker.TICKS) behind += DAY * Clockworker.TICKS; // midnight
     // Catch up tick by tick; after a long sleep or a clock change, start afresh.
-    if (behind > 600 * Clockworker.TICKS || behind < -Clockworker.TICKS) newWorld(shown);
-    else for (; behind > 0; behind--) Clockworker.step(world);
+    const away = Math.floor((Date.now() - updatedAt) / 1000 * Clockworker.TICKS);
+    updatedAt = Date.now();
+    if (behind > 600 * Clockworker.TICKS || behind < -Clockworker.TICKS) {
+      newWorld(shown);
+      if (timer.state === 'running') timer.left = Math.max(1, timer.left - away); // it ran on while the computer slept
+    } else for (; behind > 0; behind--) Clockworker.step(world);
     world.weekday = date.getDay();
     if (shownEnabled !== alarm.enabled || $('alarmOn').checked !== alarmActive()) showAlarm(); // it rang or was stopped
+    $('timerStart').textContent = timer.state === 'idle' ? 'Start' : 'Stop';
     showWakePreview();
     playSound();
     return { shown, date };

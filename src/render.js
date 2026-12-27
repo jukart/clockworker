@@ -195,6 +195,7 @@
     const raincoats = sky === 'rain' || sky === 'thunder', torso = raincoats ? RAINCOAT : PAL;
     const december = date.month === 11;
     const treat = world.scene && (world.scene.name === 'beer' || world.scene.name === 'cake');
+    const timer = world.timer, timeUp = !!timer && timer.state === 'ringing';
     const alarm = world.alarm, ringing = !!alarm && alarm.state === 'ringing';
     const scene = world.scene;
 
@@ -223,9 +224,10 @@
 
     function dateLine() {
       const text = ringing ? 'TIPPEN: SCHLUMMERN  HALTEN: AUS'
+        : timeUp ? 'ZEIT IST UM!  TIPPEN: AUS'
         : treat ? (scene.name === 'beer' ? (scene.phase === 'toast' ? 'PROST!' : 'FEIERABEND!') : congratulations()) : `${DAYS[date.weekday]}, ${date.day}. ${MONTHS[date.month]} ${date.year}`;
       const x0 = Math.round((L.SCREEN_W - (text.length * 6 - 1)) / 2);
-      text5x7(text, x0, 18, ringing || treat ? C.alert : C.small);
+      text5x7(text, x0, 18, ringing || timeUp || treat ? C.alert : C.small);
     }
 
     function smallTime() {
@@ -480,7 +482,7 @@
       const kick = w.role === 'kicker' && scene && scene.phase === 'kick' && scene.timer % 1.1 < 0.3;
       const floating = w.role === 'foreman' && w.y < L.FLOOR_Y;
       const legs = kick ? KICK : ouch ? CLIMB[0] : floating ? WALK[Math.floor(world.tick / 6) % 2] : climbing ? CLIMB[frame] : w.moving ? WALK[frame] : STAND;
-      const armsUp = w.holding || climbing || working || w.role === 'banger' || w.role === 'lurer' || w.role === 'rigger' || ouch || wet ||
+      const armsUp = w.holding || climbing || working || w.role === 'banger' || w.role === 'lurer' || w.role === 'rigger' || w.role === 'timekeeper' || ouch || wet ||
         (dancing && Math.floor(scene.timer * 2) % 2 === 1) || (w.role === 'dozer' && w.y < L.FLOOR_Y) ||
         (treat && scene.name === 'cake' && scene.phase === 'toast');
       const bob = w.moving && !climbing ? frame : 0;
@@ -564,6 +566,15 @@
           [4, 5, 6, 5, 4, 3, 2, 1, 0].forEach((dy, i) => rect(x - 4 + i, top - 11 + dy, 1, 3, C.check));
         }
       }
+    }
+
+    function sign() { // time left on the timer, held up by its worker
+      const m = timer.man, x = Math.round(m.x), y = Math.round(m.y - m.hop) - 31;
+      const sec = Math.ceil(timer.left / L.TICKS), text = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+      const w = text.length * 6 + 5, x0 = x - (w >> 1);
+      rect(x0, y, w, 13, PAL.K);
+      rect(x0 + 1, y + 1, w - 2, 11, timeUp && timer.ticks % 30 < 15 ? PAL.R : C.alert);
+      text5x7(text, x0 + 3, y + 3, PAL.K);
     }
 
     function cables() {
@@ -670,13 +681,16 @@
       const p = scene.phase === 'fall' ? Math.min(1, scene.timer * 4) : 1, w = scene.helper;
       bar(Math.round(w.x) + w.dir * Math.round(18 * p), 198 + Math.round(18 * p), false);
     }
+    const timing = timer && timer.man.x > -30;
+    if (timing) worker(timer.man);
     for (const w of world.workers) if (w.role === 'foreman') worker(w);
     for (const w of world.workers) if (w.role !== 'foreman') worker(w);
     if (onBreak) lunch();
     if (strike >= 0 && strike < 0.35) lightning(Math.round(scene.helper.x), L.FLOOR_Y - 34);
     if (scene && scene.name === 'cat') cat();
     if (scene && scene.name === 'ufo') saucer();
-    if (pixels) darken();
+    if (pixels) { darken(); rect = show; }
+    if (timing) sign(); // it can be read in the dark, too
   }
 
   root.renderClockworker = render;

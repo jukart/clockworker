@@ -576,7 +576,7 @@ void worker(const World& world, const Worker& w) {
   const bool working = w.phase == Phase::Work;
   const int step = static_cast<int>(w.anim * 7) % 2;
   const bool armsUp = w.holding || climbing || working || w.role == Role::Banger || w.role == Role::Lurer ||
-                      w.role == Role::Rigger || ouch || wet ||
+                      w.role == Role::Rigger || w.role == Role::Timekeeper || ouch || wet ||
                       (dancing && static_cast<int>(scene.timer * 2) % 2 == 1) || (w.role == Role::Dozer && w.y < FLOOR_Y) ||
                       (scene.kind == SceneKind::Cake && scene.phase == ScenePhase::Toast);
   const int top = y - 17 + (w.moving && !climbing ? step : 0);
@@ -750,11 +750,14 @@ void cat(const Scene& s) {
 
 struct Area { Page page; Button button; int x, y, w, h; const char* label; };
 const Area AREAS[] = {
-    {Page::Menu, Button::OpenAlarm, 20, 28, 280, 32, "WECKER"},
-    {Page::Menu, Button::OpenLight, 20, 62, 280, 32, "HELLIGKEIT"},
-    {Page::Menu, Button::OpenWeather, 20, 96, 280, 32, "WETTER"},
-    {Page::Menu, Button::OpenBirthdays, 20, 130, 280, 32, "GEBURTSTAGE"},
-    {Page::Menu, Button::OpenWifi, 20, 164, 280, 32, "WLAN"},
+    {Page::Menu, Button::OpenAlarm, 8, 28, 148, 54, "WECKER"},       {Page::Menu, Button::OpenTimer, 164, 28, 148, 54, "TIMER"},
+    {Page::Menu, Button::OpenWeather, 8, 86, 148, 54, "WETTER"},     {Page::Menu, Button::OpenBirthdays, 164, 86, 148, 54, "GEBURTSTAGE"},
+    {Page::Menu, Button::OpenLight, 8, 144, 148, 54, "HELLIGKEIT"},  {Page::Menu, Button::OpenWifi, 164, 144, 148, 54, "WLAN"},
+    {Page::Timer, Button::TimerDown, 20, 42, 64, 64, "-"}, {Page::Timer, Button::TimerUp, 236, 42, 64, 64, "+"},
+    {Page::Timer, Button::Timer3, 20, 130, 52, 42, "3"},   {Page::Timer, Button::Timer5, 77, 130, 52, 42, "5"},
+    {Page::Timer, Button::Timer10, 134, 130, 52, 42, "10"}, {Page::Timer, Button::Timer15, 191, 130, 52, 42, "15"},
+    {Page::Timer, Button::Timer30, 248, 130, 52, 42, "30"},
+    {Page::Timer, Button::TimerStart, 20, 194, 137, 38, ""}, {Page::Timer, Button::Done, 163, 194, 137, 38, "FERTIG"},
     {Page::Birthdays, Button::Birthday1, 20, 40, 280, 42, ""}, {Page::Birthdays, Button::Birthday2, 20, 90, 280, 42, ""},
     {Page::Birthdays, Button::Birthday3, 20, 140, 280, 42, ""}, {Page::Birthdays, Button::Done, 95, 194, 130, 38, "FERTIG"},
     {Page::Birthday, Button::BirthName, 8, 36, 304, 42, ""},
@@ -793,6 +796,21 @@ void icon(const char* const* rows, int count, int cx, int cy, int scale) {
 }
 }  // namespace
 
+static void timeLeft(const Timer& timer, char* s, size_t size) {
+  const int sec = (timer.left + TICKS - 1) / TICKS;
+  snprintf(s, size, "%d:%02d", sec / 60, sec % 60);
+}
+
+static void sign(const Timer& timer) {  // time left on the timer, held up by its worker
+  const Worker& m = timer.man;
+  char s[16];
+  timeLeft(timer, s, sizeof s);
+  const int w = static_cast<int>(strlen(s)) * 6 + 5, x0 = roundOf(m.x) - w / 2, y = roundOf(m.y - m.hop) - 31;
+  rect(x0, y, w, 13, Black);
+  rect(x0 + 1, y + 1, w - 2, 11, timer.state == TimerState::Ringing && timer.ticks % 30 < 15 ? Pale : Yellow);
+  text(s, x0 + 3, y + 3, Black);
+}
+
 void drawClock(const World& world, int seconds, const Date& date) {
   const Scene& scene = world.scene;
   december = date.month == 11;
@@ -813,6 +831,8 @@ void drawClock(const World& world, int seconds, const Date& date) {
   const bool ringing = world.alarm && world.alarm->state == AlarmState::Ringing;
   if (ringing) {
     centred("TIPPEN: SCHLUMMERN  HALTEN: AUS", 18, Yellow);
+  } else if (world.timer && world.timer->state == TimerState::Ringing) {
+    centred("ZEIT IST UM!  TIPPEN: AUS", 18, Yellow);
   } else if (scene.kind == SceneKind::Beer) {
     centred(scene.phase == ScenePhase::Toast ? "PROST!" : "FEIERABEND!", 18, Yellow);
   } else if (scene.kind == SceneKind::Cake) {
@@ -864,6 +884,8 @@ void drawClock(const World& world, int seconds, const Date& date) {
     const Worker& w = *scene.helper;
     bar(roundOf(w.x) + w.dir * roundOf(18 * p), 198 + roundOf(18 * p), false);
   }
+  const bool timing = world.timer && world.timer->man.x > -30;
+  if (timing) worker(world, world.timer->man);
   for (const Worker& w : world.workers) if (w.role == Role::Foreman) worker(world, w);
   for (const Worker& w : world.workers) if (w.role != Role::Foreman) worker(world, w);
   if (onBreak) lunch(world);
@@ -872,6 +894,7 @@ void drawClock(const World& world, int seconds, const Date& date) {
   if (world.scene.kind == SceneKind::Ufo) saucer(world);
   const int level = lightLevel(world.scene);
   if (level < 5) darken(world, level);
+  if (timing) sign(*world.timer);  // it can be read in the dark, too
 }
 
 void drawMessage(const char* const* lines, int count) {
@@ -880,7 +903,32 @@ void drawMessage(const char* const* lines, int count) {
   for (int i = 1; i < count; i++) centred(lines[i], 64 + i * 20, Pale, 1);
 }
 
-void drawMenuPage(const Alarm& alarm, const Light& light, const WifiInfo& network, const WeatherInfo& weather,
+void drawTimerPage(const Timer& timer, Button pressed) {
+  rect(0, 0, SCREEN_W, SCREEN_H, Wall);
+  centred("TIMER", 12, Pale, 2);
+  const bool idle = timer.state == TimerState::Idle;
+  char s[16];
+  if (idle) {
+    snprintf(s, sizeof s, "%d", timer.minutes);
+    centred(timer.minutes == 1 ? "MINUTE" : "MINUTEN", 108, Pale);
+  } else {
+    timeLeft(timer, s, sizeof s);
+  }
+  centred(s, idle ? 53 : 80, Yellow, idle ? 6 : 8);
+  for (const Area& a : AREAS) {
+    if (a.page != Page::Timer) continue;
+    const bool on = a.button == pressed;
+    if (a.button >= Button::Timer3 && a.button <= Button::Timer30) {
+      if (!idle) continue;
+      rect(a.x, a.y, a.w, a.h, on ? Sky : Floor);
+      text(a.label, a.x + (a.w - textWidth(a.label, 2)) / 2, a.y + 14, on ? Black : Pale, 2);
+    } else if (idle || a.button == Button::TimerStart || a.button == Button::Done) {
+      button(a, a.button == Button::TimerStart ? (idle ? "START" : "STOPP") : a.label, false, on);
+    }
+  }
+}
+
+void drawMenuPage(const Alarm& alarm, const Timer& timer, const Light& light, const WifiInfo& network, const WeatherInfo& weather,
                   const Birthday* birthdays, Button pressed) {
   rect(0, 0, SCREEN_W, SCREEN_H, Wall);
   centred("EINSTELLUNGEN", 7, Pale, 2);
@@ -891,37 +939,43 @@ void drawMenuPage(const Alarm& alarm, const Light& light, const WifiInfo& networ
       button(a, a.label, false, on);
       continue;
     }
-    // Row: icon, name and current setting
+    // Tile: name, icon and current setting
     rect(a.x, a.y, a.w, a.h, on ? Sky : Floor);
     char s[40];
+    const int cx = a.x + 18, cy = a.y + 38;
     if (a.button == Button::OpenAlarm) {
-      icon(BELL, 8, a.x + 28, a.y + a.h / 2, 3);
+      icon(BELL, 8, cx, cy, 2);
       if (alarm.enabled) snprintf(s, sizeof s, "%02d:%02d %s", alarm.minute / 60, alarm.minute % 60, REPEATS[static_cast<int>(alarm.repeat)]);
       else snprintf(s, sizeof s, "AUS");
+    } else if (a.button == Button::OpenTimer) {
+      static const char* const GLASS[] = {"#########", ".#.....#.", ".#######.", "..#####..", "...###...", "..#.#.#..", ".#.###.#.", "#########"};
+      icon(GLASS, 8, cx, cy, 2);
+      if (timer.state == TimerState::Idle) snprintf(s, sizeof s, "AUS");
+      else timeLeft(timer, s, sizeof s);
     } else if (a.button == Button::OpenLight) {
-      icon(SUN, 9, a.x + 28, a.y + a.h / 2, 3);
+      icon(SUN, 9, cx, cy, 2);
       snprintf(s, sizeof s, "%d%% / %d%%", light.day, light.night);
     } else if (a.button == Button::OpenWeather) {
       Weather cloudy;
       cloudy.kind = WeatherKind::Cloudy;
-      icon(weatherIcon(cloudy).rows, 8, a.x + 28, a.y + a.h / 2, 3);
+      icon(weatherIcon(cloudy).rows, 8, cx, cy, 2);
       if (weather.now.kind != WeatherKind::None) snprintf(s, sizeof s, "%d^C", weather.now.temp);
       else snprintf(s, sizeof s, "%s", weather.state == WeatherState::Off ? "AUS" : "KEINE DATEN");
     } else if (a.button == Button::OpenBirthdays) {
       static const char* const CAKE[] = {"....#....", ".........", "....#....", "....#....", ".#######.", ".#.#.#.#.", ".#######.", "#########"};
-      icon(CAKE, 8, a.x + 28, a.y + a.h / 2, 3);
+      icon(CAKE, 8, cx, cy, 2);
       int count = 0;
       for (int i = 0; i < BIRTHDAYS; i++) count += birthdays[i].day > 0;
       if (count) snprintf(s, sizeof s, "%d %s", count, count == 1 ? "EINTRAG" : "EINTR~GE");
       else snprintf(s, sizeof s, "KEINE");
     } else {
-      icon(WAVES, 7, a.x + 28, a.y + a.h / 2, 3);
+      icon(WAVES, 7, cx, cy, 2);
       if (!network.connected) snprintf(s, sizeof s, "GETRENNT");
-      else if (strlen(network.name) > 22) snprintf(s, sizeof s, "%.20s..", network.name);
+      else if (strlen(network.name) > 17) snprintf(s, sizeof s, "%.15s..", network.name);
       else snprintf(s, sizeof s, "%s", network.name);
     }
-    text(a.label, a.x + 58, a.y + (a.h - 14) / 2, on ? Black : Pale, 2);
-    text(s, a.x + a.w - 12 - textWidth(s), a.y + (a.h - 7) / 2, on ? Black : Yellow);
+    text(a.label, a.x + 9, a.y + 8, on ? Black : Pale, 2);
+    text(s, a.x + a.w - 9 - textWidth(s), a.y + 35, on ? Black : Yellow);
   }
 }
 

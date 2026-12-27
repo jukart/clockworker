@@ -323,3 +323,28 @@ test('birthday names', () => {
   assert.equal(on(2027, 3, 1), ''); // no 29th of February in 2027
   assert.equal(on(2027, 2, 28), null);
 });
+
+test('the timer is exact, gives up by itself and changes nothing else', () => {
+  const plain = worldWithSurprises(36000, 4), timed = worldWithSurprises(36000, 4), timer = timed.timer = L.createTimer(5);
+  const both = () => { L.step(plain); L.step(timed); };
+  L.startTimer(timer);
+  for (let k = 1; k < 5 * MINUTE; k++) both();
+  assert.equal(timer.state, 'running');
+  assert.equal(timer.left, 1);
+  assert.equal(L.timerTone(timer), 0);
+  both();
+  assert.equal(timer.state, 'ringing');
+  assert.ok(L.timerTone(timer) > 0);
+  for (let k = 0; k < 3 * MINUTE; k++) both();
+  assert.equal(timer.state, 'idle');
+  for (let k = 0; k < 60 * MINUTE; k++) {
+    if (k % (7 * MINUTE) === 0) L.startTimer(timer);
+    both();
+    assert.equal(timed.workers.length, plain.workers.length);
+    timed.workers.forEach((w, i) => assert.equal(w.x, plain.workers[i].x));
+  }
+  assert.deepEqual(timed.masks, plain.masks);
+  L.stopTimer(timer);
+  for (let k = 0; k < 10 * 60; k++) both();
+  assert.ok(timer.man.x < -20, 'he has left');
+});

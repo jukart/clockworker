@@ -1012,6 +1012,7 @@ WeatherKind weatherKind(int code) {
 }
 
 void resetWorld(World& world, double seconds) {
+  world.timer = nullptr;
   const int minutes = static_cast<int>(seconds / 60);
   int digits[4];
   digitsOf(minutes, digits);
@@ -1039,6 +1040,44 @@ void startSurprises(Surprises& s, uint32_t seed) {
   s.lastGag = static_cast<SceneKind>(static_cast<int>(random01(s.seed) * 4) + 5);
 }
 
+Timer::Timer() : man() {
+  man.role = Role::Timekeeper;
+  man.side = -1;
+  man.x = edgeOf(-1);
+  man.y = FLOOR_Y;
+  man.dir = 1;
+}
+
+void startTimer(Timer& t) {
+  t.state = TimerState::Running;
+  t.left = t.minutes * MINUTE;
+  t.ticks = 0;
+}
+void stopTimer(Timer& t) { t.state = TimerState::Idle; }
+
+static void stepTimer(World& world) {
+  if (!world.timer) return;
+  Timer& t = *world.timer;
+  if (t.state == TimerState::Running && --t.left <= 0) {
+    t.left = t.ticks = 0;
+    t.state = TimerState::Ringing;
+  } else if (t.state == TimerState::Ringing && ++t.ticks >= 3 * MINUTE) {  // it gives up
+    stopTimer(t);
+  }
+  Worker& m = t.man;
+  const double beat = t.ticks % 30 / 30.0;
+  m.moving = false;
+  if (walkTo(m, t.state == TimerState::Idle ? edgeOf(-1) : 20, DT)) m.dir = 1;
+  m.anim = m.moving ? m.anim + DT : 0;
+  m.hop = t.state == TimerState::Ringing ? 4 * 4 * beat * (1 - beat) : 0;
+}
+
+int timerToneAt(int32_t ticks) {
+  const int t = ticks % 60;
+  return t < 30 && t % 10 < 5 ? 1760 : 0;
+}
+double timerVolumeAt(int32_t ticks) { return std::min(1.0, 0.4 + ticks / (15.0 * TICKS)); }
+
 void stepWorld(World& world) {
   const int minutes = world.tick / MINUTE;
   const int ticksLeft = MINUTE - world.tick % MINUTE;
@@ -1047,6 +1086,7 @@ void stepWorld(World& world) {
   digitsOf((minutes + 1) % 1440, next);
   for (Worker& w : world.workers) w.moving = false;
   stepAlarm(world);
+  stepTimer(world);
   stepWake(world);
 
   for (int d = 0; d < 4; d++) {

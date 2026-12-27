@@ -86,6 +86,7 @@
       crews: [null, null, null, null],
       workers: [foreman],
       alarm: null, // attach one from createAlarm()
+      timer: null, // attach one from createTimer()
       weather: null,
       surprises: null, // attach some from createSurprises()
       scene: null,     // the surprise being played
@@ -369,6 +370,35 @@
 
   // 0..1, swelling over the first 20 seconds.
   function alarmVolume(world) { return Math.min(1, 0.2 + world.alarm.ticks / (25 * TICKS)); }
+
+  // --- Timer: a worker at the left edge holds up a sign with the time left. He is not part of
+  // world.workers, so he disturbs neither the crews nor the surprises. ---
+  const TIMER_X = 20, TIMER_RING = 3 * MINUTE; // it gives up after this long
+
+  function createTimer(minutes = 5) {
+    return { minutes, state: 'idle', left: 0, ticks: 0, man: makeWorker('timekeeper', -1, -OFFSCREEN) }; // state: idle, running, ringing
+  }
+  function startTimer(timer) { timer.state = 'running'; timer.left = timer.minutes * MINUTE; timer.ticks = 0; }
+  function stopTimer(timer) { timer.state = 'idle'; }
+
+  function stepTimer(world) {
+    const t = world.timer;
+    if (!t) return;
+    if (t.state === 'running' && --t.left <= 0) { t.left = 0; t.ticks = 0; t.state = 'ringing'; }
+    else if (t.state === 'ringing' && ++t.ticks >= TIMER_RING) stopTimer(t);
+    const m = t.man, beat = t.ticks % 30 / 30;
+    m.moving = false;
+    if (walkTo(m, t.state === 'idle' ? -OFFSCREEN : TIMER_X, DT)) m.dir = 1;
+    m.anim = m.moving ? m.anim + DT : 0;
+    m.hop = t.state === 'ringing' ? 4 * 4 * beat * (1 - beat) : 0;
+  }
+
+  // Like alarmTone and alarmVolume: three short beeps every second.
+  function timerTone(timer) {
+    const t = timer.ticks % 60;
+    return timer.state === 'ringing' && t < 30 && t % 10 < 5 ? 1760 : 0;
+  }
+  function timerVolume(timer) { return Math.min(1, 0.4 + timer.ticks / (15 * TICKS)); }
 
   function stepBanger(world, w, dt) {
     if (!walkTo(w, DIGIT_X[w.digit] + 27, dt * 1.6)) return;
@@ -927,6 +957,7 @@
     const now = digitsOf(minutes), next = digitsOf((minutes + 1) % 1440);
     for (const w of world.workers) w.moving = false;
     stepAlarm(world);
+    stepTimer(world);
     stepWake(world);
 
     for (let d = 0; d < 4; d++) {
@@ -984,6 +1015,7 @@
   const api = { SCREEN_W, SCREEN_H: 240, FLOOR_Y, DIGIT_X, DIGIT_Y, DIGIT_MASK, SEGMENTS,
                 TICKS, digitsOf, leadSeconds, createWorld, step,
                 createAlarm, ringsOn, ringsSoon, waking, wakeLevel, WAKE, snoozeAlarm, dismissAlarm, alarmTone, alarmVolume,
+                createTimer, startTimer, stopTimer, timerTone, timerVolume,
                 createSurprises, birthdayNames, weatherKind, canPlay };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Clockworker = api;

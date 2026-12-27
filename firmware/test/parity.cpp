@@ -129,6 +129,30 @@ int main(int, char** argv) {
     for (int k = 0; k < 5400; k++) { stepWorld(s); addState(s); if (k % 7 == 0) addFrame(s, frames++); }
     report("weather", n);
   }
+  for (int n = 0; n < 3; n++) {  // the timer
+    World s;
+    Surprises surprises;
+    Timer timer;
+    timer.minutes = 1;
+    resetWorld(s, 36121 + n * 660);
+    if (n == 2) s.weather.kind = WeatherKind::Rain, s.weather.temp = 9;
+    startSurprises(surprises, n);
+    surprises.wanted = n == 1 ? SceneKind::Night : n == 2 ? SceneKind::Ufo : SceneKind::None;
+    s.surprises = &surprises;
+    s.timer = &timer;
+    for (int k = 0; k < 6600; k++) {
+      if (k == 60) startTimer(timer);
+      if (k == 4500 && n) stopTimer(timer);
+      stepWorld(s);
+      addState(s);
+      add(timer.left);
+      add(static_cast<int>(std::floor(timer.man.x * 1000 + 0.5)));
+      add(timer.state == TimerState::Ringing ? timerToneAt(timer.ticks) : 0);
+      add(static_cast<int>(std::floor(timerVolumeAt(timer.ticks) * 1000 + 0.5)));
+      if (k % 9 == 0) { frames++; addFrame(s, (n ? 4 : 11) * 28); }
+    }
+    report("timer", n);
+  }
   const auto person = [](const char* name, int day, int month) {
     Birthday b;
     snprintf(b.name, sizeof b.name, "%s", name);

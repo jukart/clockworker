@@ -14,7 +14,7 @@ struct Segment { int cx, cy; bool vertical; int ladder; };
 extern const Segment SEGMENTS[7];
 extern const uint8_t DIGIT_MASK[10];
 
-enum class Role : uint8_t { Foreman, Climber, Carrier, Banger, Lurer, Rigger, Searcher, Kicker, Witness, Sleeper, Porter, Dozer, Dancer, Walker, Guest };
+enum class Role : uint8_t { Foreman, Climber, Carrier, Banger, Lurer, Rigger, Searcher, Kicker, Witness, Sleeper, Porter, Dozer, Dancer, Walker, Guest, Timekeeper };
 enum class Phase : uint8_t { Shift, Fetch, Extend, Up, Work, Down, Collapse, Handoff, Queue, Leave, Lower, Hoist };
 enum class Repeat : uint8_t { Once, Daily, Weekdays, Weekend };
 enum class AlarmState : uint8_t { Idle, Ringing, Snoozed };
@@ -35,6 +35,21 @@ struct Worker {
   bool hidden = false;  // foreman: aboard the UFO
   double dizzy = 0;     // foreman: seconds left with his helmet on backwards
 };
+
+// A worker at the left edge holds up a sign with the time left. He is not part of
+// World::workers, so he disturbs neither the crews nor the surprises.
+enum class TimerState : uint8_t { Idle, Running, Ringing };
+struct Timer {
+  int minutes = 5;
+  TimerState state = TimerState::Idle;
+  int32_t left = 0, ticks = 0;  // time left; ringing for
+  Worker man;
+  Timer();
+};
+void startTimer(Timer& timer);
+void stopTimer(Timer& timer);
+int timerToneAt(int32_t ticks);  // like alarmToneAt and alarmVolumeAt
+double timerVolumeAt(int32_t ticks);
 
 struct Job { uint8_t seg; bool add; };
 
@@ -124,6 +139,7 @@ struct World {
   uint32_t seed = 7;
   Alarm* alarm = nullptr;
   Surprises* surprises = nullptr;
+  Timer* timer = nullptr;
   Weather weather;
   Scene scene;
   World() = default;
@@ -132,7 +148,7 @@ struct World {
 };
 
 void digitsOf(int minutes, int out[4]);
-void resetWorld(World& world, double seconds);  // to a time of day; detaches alarm and surprises
+void resetWorld(World& world, double seconds);  // to a time of day; detaches alarm, timer and surprises
 void startSurprises(Surprises& surprises, uint32_t seed);
 void stepWorld(World& world);
 bool ringsSoon(const World& world);  // the alarm is on and will ring within the next 24 hours

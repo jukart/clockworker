@@ -18,7 +18,7 @@ function rect(x, y, w, h, color) {
 
 let hash = 0;
 const add = v => { hash = Math.imul(hash ^ v, 16777619) >>> 0; };
-const ROLES = ['foreman', 'climber', 'carrier', 'banger', 'lurer', 'rigger', 'searcher', 'kicker', 'witness', 'sleeper', 'porter', 'dozer', 'dancer', 'walker', 'guest'];
+const ROLES = ['foreman', 'climber', 'carrier', 'banger', 'lurer', 'rigger', 'searcher', 'kicker', 'witness', 'sleeper', 'porter', 'dozer', 'dancer', 'walker', 'guest', 'timekeeper'];
 const PHASES = ['shift', 'fetch', 'extend', 'up', 'work', 'down', 'collapse', 'handoff', 'queue', 'leave', 'lower', 'hoist'];
 function addState(w) {
   add(w.tick);
@@ -104,6 +104,21 @@ if (mode === 'day') { // state of every worker at every tick
     s.surprises.wanted = ['break', 'rain', 'night', 'cat', 'rain', 'rain', 'ufo'][n];
     for (let k = 0; k < 5400; k++) { L.step(s); addState(s); if (k % 7 === 0) addFrame(s, frames++); }
     report('weather ' + n);
+  });
+  [['', null, 11], ['night', null, 4], ['ufo', { kind: 'rain', temp: 9, day: true }, 4]].forEach(([scene, weather, month], n) => { // the timer
+    const s = L.createWorld(36121 + n * 660);
+    s.weather = weather;
+    s.surprises = L.createSurprises(n);
+    s.surprises.wanted = scene;
+    s.timer = L.createTimer(1);
+    for (let k = 0; k < 6600; k++) {
+      if (k === 60) L.startTimer(s.timer);
+      if (k === 4500 && n) L.stopTimer(s.timer);
+      L.step(s);
+      addState(s); add(s.timer.left); add(Math.round(s.timer.man.x * 1000)); add(L.timerTone(s.timer)); add(Math.round(L.timerVolume(s.timer) * 1000));
+      if (k % 9 === 0) { frames++; addFrame(s, month * 28); }
+    }
+    report('timer ' + n);
   });
   const people = [{ name: 'ANNA', day: 24, month: 5 }, { name: 'JÖRG-X', day: 24, month: 5 }, { name: 'YÜ Q.Ä', day: 29, month: 2 }];
   const long = ['MAXIMILIANE1', 'MAXIMILIANE2', 'MAXIMILIANE3'].map(name => ({ name, day: 24, month: 5 }));

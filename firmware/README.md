@@ -18,8 +18,9 @@ the old network stays stored until the new one works. Holding the BOOT button fo
 
 ## Use
 
-- Tap the screen: menu with alarm (WECKER: once, daily, Monday to Friday or weekends), brightness (HELLIGKEIT), weather (WETTER), birthdays (GEBURTSTAGE) and Wi-Fi (WLAN). Holding + or - counts faster.
+- Tap the screen: menu with alarm (WECKER: once, daily, Monday to Friday or weekends), timer (TIMER), brightness (HELLIGKEIT), weather (WETTER), birthdays (GEBURTSTAGE) and Wi-Fi (WLAN). Holding + or - counts faster.
 - While ringing: tap = snooze 5 minutes, hold = off. Holding also cancels a snooze.
+- When the timer is up: a tap anywhere stops it.
 - During the 5 minutes before the alarm, a dimmed screen slowly gets brighter.
 - Every one to three hours there is a small surprise: a lunch break on a steel beam, a cat, a power cut or a UFO. Small gags come every 20 to 40 minutes.
 - Fridays at 16, 17 and 18 o'clock there is beer; in December there are Santa hats and a tree. On birthdays there is a cake every hour from 8 to 20 o'clock.

@@ -29,6 +29,12 @@ Built and tested in the browser and in simulation. The firmware builds, but has 
 - The bell next to the small clock is muted blue when the alarm will not ring within the next 24 hours.
 - Tap to snooze for 5 minutes, hold to switch it off. It gives up after 5 minutes.
 
+## Timer
+
+- 1 to 99 minutes. A worker walks in on the left and holds up a sign with the time left; it glows even during the night shift.
+- When the time is up he jumps, the sign blinks and it beeps until you tap. It gives up after 3 minutes.
+- A power cut ends a running timer.
+
 ## Surprises
 
 Usually one to three hours apart, taking turns in this order. They are silent, never delay a digit, and end when the alarm rings.
@@ -66,7 +72,7 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 
 ## Only on the board (ESP32-2432S028R)
 
-- **Settings on the touchscreen:** alarm (WECKER), brightness (HELLIGKEIT), weather (WETTER), birthdays (GEBURTSTAGE) and Wi-Fi (WLAN), with a keyboard for the town and the names.
+- **Settings on the touchscreen:** alarm (WECKER), timer (TIMER), brightness (HELLIGKEIT), weather (WETTER), birthdays (GEBURTSTAGE) and Wi-Fi (WLAN), with a keyboard for the town and the names.
 - **Automatic dimming** with the light sensor. Day and night brightness and the darkness limit are adjustable.
 - **Time from the internet**, including summer time.
 - **Wi-Fi setup by phone.** When changing networks, the old one is kept if the new one does not connect.
@@ -82,7 +88,6 @@ Nothing below is built yet.
 
 ## Clock functions
 
-- **Timer:** for example 5 minutes for tea; a worker carries a sign with the time left.
 - **Night rest:** at night the crew works in slippers and the big surprises stay away.
 - **Snooze after a power cut:** today a snoozed alarm is lost if the power fails.
 - **Austrian month name:** `JÄNNER` instead of `JANUAR`.
@@ -95,7 +100,7 @@ Nothing below is built yet.
 
 ## Project
 
-- **Version control (git):** there is no history or backup yet.
+- **Backup:** the project is in git, but only on this computer.
 
 ## Decided against
 

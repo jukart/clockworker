@@ -20,13 +20,14 @@ struct Light {
   int darkAbove = 400;       // light sensor limit: higher readings mean a dark room
 };
 
-enum class Page : uint8_t { Clock, Menu, Alarm, Light, Wifi, WifiSetup, Weather, Keyboard, Birthdays, Birthday };
+enum class Page : uint8_t { Clock, Menu, Alarm, Light, Wifi, WifiSetup, Weather, Keyboard, Birthdays, Birthday, Timer };
 enum class Button : uint8_t {
   None, Done, OpenAlarm, OpenLight, OpenWifi,
   HourUp, HourDown, MinuteUp, MinuteDown, Toggle, Days,
   DayDown, DayUp, NightDown, NightUp, LimitDown, LimitUp,
   StartSetup, CancelSetup,
   OpenWeather, ChangeTown, KeyCancel, KeyErase, KeyOk,
+  OpenTimer, TimerDown, TimerUp, Timer3, Timer5, Timer10, Timer15, Timer30, TimerStart,
   OpenBirthdays, Birthday1, Birthday2, Birthday3,
   BirthName, BirthDayDown, BirthDayUp, BirthMonthDown, BirthMonthUp, BirthDelete, BirthSave,
 };
@@ -41,7 +42,8 @@ struct WeatherInfo {
   char place[48] = "";
   Weather now;
 };
-void drawMenuPage(const Alarm& alarm, const Light& light, const WifiInfo& network, const WeatherInfo& weather,
+void drawTimerPage(const Timer& timer, Button pressed);
+void drawMenuPage(const Alarm& alarm, const Timer& timer, const Light& light, const WifiInfo& network, const WeatherInfo& weather,
                   const Birthday* birthdays, Button pressed);
 void drawBirthdaysPage(const Birthday* birthdays, Button pressed);
 void drawBirthdayPage(const Birthday& birthday, bool isNew, Button pressed);
