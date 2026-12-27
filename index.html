@@ -350,7 +350,9 @@
     } else for (; behind > 0; behind--) Clockworker.step(world);
     world.weekday = date.getDay();
     if (shownEnabled !== alarm.enabled || $('alarmOn').checked !== alarmActive()) showAlarm(); // it rang or was stopped
-    $('timerStart').textContent = timer.state === 'idle' ? 'Start' : 'Stop';
+    // Only when it changes: Safari drops a click if the label is replaced while the button is pressed
+    const label = timer.state === 'idle' ? 'Start' : 'Stop';
+    if ($('timerStart').textContent !== label) $('timerStart').textContent = label;
     showWakePreview();
     playSound();
     return { shown, date };
