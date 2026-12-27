@@ -424,26 +424,29 @@ void startScene(World& world, SceneKind kind) {
 void stepSurprises(World& world, int longest, int ticksLeft) {
   if (!world.surprises) return;
   Surprises& s = *world.surprises;
-  if (s.wait > 0) s.wait--;
+  const bool rest = resting(world);
+  if (s.wait > 0 && !rest) s.wait--;
   if (s.gagWait > 0) s.gagWait--;
   if (world.tick % HOUR == 0) {
     const int hour = world.tick / HOUR;
     if (s.birthday && hour >= 8 && hour <= 20) s.treat = SceneKind::Cake;
     else if (world.weekday == 5 && hour >= 16 && hour <= 18) s.treat = SceneKind::Beer;
   }
-  if (s.wait > 0 && s.gagWait > 0 && s.wanted == SceneKind::None && s.treat == SceneKind::None) return;
+  const bool due = s.wait < 0 || (s.wait == 0 && !rest);
+  if (!due && s.gagWait > 0 && s.wanted == SceneKind::None && s.treat == SceneKind::None) return;
   if (s.lastGag == SceneKind::Dance && world.weather.kind >= WeatherKind::Rain) s.lastGag = SceneKind::Rain;  // no shower gag in real rain
   const SceneKind kind = s.wanted != SceneKind::None ? s.wanted
                          : s.treat != SceneKind::None ? s.treat
-                         : s.wait > 0 ? static_cast<SceneKind>(static_cast<int>(s.lastGag) % 4 + 5)
-                                      : static_cast<SceneKind>(static_cast<int>(s.last) % 4 + 1);
+                         : due  ? static_cast<SceneKind>(static_cast<int>(s.last) % 4 + 1)
+                         : rest ? SceneKind::Doze
+                                : static_cast<SceneKind>(static_cast<int>(s.lastGag) % 4 + 5);
   if (!canPlay(world, kind, longest, ticksLeft)) return;
   startScene(world, kind);
   s.wanted = SceneKind::None;
   if (isTreat(kind)) {
     s.treat = SceneKind::None;
   } else if (isGag(kind)) {
-    s.lastGag = kind;
+    if (!rest) s.lastGag = kind;
     s.gagWait = gagPause(s);
   } else {
     s.last = kind;
@@ -1033,6 +1036,9 @@ bool birthdayNames(const Birthday* list, int year, int month, int day, char* nam
     used += snprintf(names + used, size - used, "%s%s", i == 0 ? "" : i == count - 1 ? " UND " : ", ", found[i]);
   return any;
 }
+
+constexpr int REST_FROM = 22, REST_TO = 6;  // hours
+bool resting(const World& world) { return world.tick >= REST_FROM * HOUR || world.tick < REST_TO * HOUR; }
 
 WeatherKind weatherKind(int code) {
   if (code <= 1) return WeatherKind::Clear;

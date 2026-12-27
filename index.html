@@ -62,6 +62,7 @@
   <button type="button" data-scene="beer">Friday beer</button>
   <button type="button" data-scene="cake">Birthday cake</button>
   <button type="button" id="december">December</button>
+  <button type="button" id="nightRest">Night rest</button>
 </form>
 <form id="birthdays">
   Birthdays:
@@ -205,6 +206,7 @@
   };
   $('surprises').onsubmit = $('gags').onsubmit = $('days').onsubmit = $('birthdays').onsubmit = e => e.preventDefault();
   $('december').onclick = () => setTime(shownNow().seconds, new Date(new Date().getFullYear(), 11, 24));
+  $('nightRest').onclick = () => setTime(23 * 3600 + 6 * 60 + 44, shownNow().date); // just before a big change
   // Three birthdays, stored as { name, date: 'YYYY-MM-DD' }; the year does not matter
   const birthdayRows = [...document.querySelectorAll('#birthdays span')].map(row => row.querySelectorAll('input'));
   let birthdays = [];

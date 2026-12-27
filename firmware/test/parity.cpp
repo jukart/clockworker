@@ -153,6 +153,17 @@ int main(int, char** argv) {
     }
     report("timer", n);
   }
+  for (int n = 0; n < 4; n++) {  // night rest, also with a surprise asked for by the BOOT button
+    World s;
+    Surprises surprises;
+    resetWorld(s, (n % 2 ? 5 * 3600 : 22 * 3600) + 6 * 60 + 38);
+    startSurprises(surprises, n);
+    surprises.gagWait = 1500;
+    if (n > 1) surprises.wait = -1;
+    s.surprises = &surprises;
+    for (int k = 0; k < 5400; k++) { stepWorld(s); addState(s); addScene(s); if (k % 8 == 0) { frames++; addFrame(s, n == 3 ? 11 : 4); } }
+    report("rest", n);
+  }
   const auto person = [](const char* name, int day, int month) {
     Birthday b;
     snprintf(b.name, sizeof b.name, "%s", name);

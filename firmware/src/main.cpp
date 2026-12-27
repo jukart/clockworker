@@ -402,7 +402,7 @@ static void checkBootButton() {  // tap: play the next surprise; hold: forget th
   const bool was = down;
   down = digitalRead(BOOT_PIN) == LOW;
   if (down && !was) downAt = now;
-  if (was && !down && now - downAt < TAP_MS) surprises.wait = 0;  // starts in the next quiet moment
+  if (was && !down && now - downAt < TAP_MS) surprises.wait = -1;  // starts in the next quiet moment
   if (!down || now - downAt < WIFI_RESET_MS) return;
   showMessage({"WLAN VERGESSEN", "NEUSTART"});
   wifi.resetSettings();

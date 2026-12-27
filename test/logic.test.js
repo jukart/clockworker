@@ -125,6 +125,7 @@ function worldWithSurprises(seconds, seed = 1) {
 test('surprises come every few hours, take turns and never delay a change', t => {
   const w = worldWithSurprises(0, 4711);
   const starts = [], gags = [];
+  const awake = m => Math.floor(m / 1440) * 960 + Math.min(960, Math.max(0, m % 1440 - 360)); // minutes outside the night rest
   let last = null;
   for (let m = 0; m < 7 * 1440; m++) {
     for (let k = 1; k <= MINUTE; k++) {
@@ -140,11 +141,14 @@ test('surprises come every few hours, take turns and never delay a change', t =>
   }
   starts.forEach((s, i) => {
     if (!i) return;
-    const gap = s.at - starts[i - 1].at;
+    const gap = awake(s.at) - awake(starts[i - 1].at);
     assert.ok(gap >= 59 && gap < 200, `gap of ${gap} minutes`);
     assert.notEqual(s.name, starts[i - 1].name);
   });
-  assert.ok(starts.length > 60);
+  assert.ok(starts.length > 45);
+  const night = m => m % 1440 < 360 || m % 1440 >= 1320;
+  assert.ok(!starts.some(s => night(s.at)), 'no big surprises at night');
+  assert.ok(gags.some(g => night(g.at)) && gags.every(g => !night(g.at) || g.name === 'doze'), 'only naps at night');
   gags.forEach((g, i) => {
     if (i) assert.ok(g.at - gags[i - 1].at >= 19 && g.at - gags[i - 1].at < 50, `gag gap ${g.at - gags[i - 1].at}`);
   });
@@ -351,4 +355,18 @@ test('the timer is exact, gives up by itself and changes nothing else', () => {
   L.stopTimer(timer);
   for (let k = 0; k < 10 * 60; k++) both();
   assert.ok(timer.man.x < -20, 'he has left');
+});
+
+test('a surprise can still be asked for at night', () => {
+  const w = worldWithSurprises(2 * 3600);
+  run(w, 5 * MINUTE);
+  const { last, wait } = w.surprises;
+  assert.ok(L.resting(w) && wait > 0);
+  run(w, 60 * MINUTE);
+  assert.deepEqual([w.surprises.last, w.surprises.wait], [last, wait]); // the waiting time stands still
+  w.surprises.wait = -1;
+  run(w, 2 * MINUTE);
+  assert.notEqual(w.surprises.last, last);
+  assert.ok(w.surprises.wait > 0);
+  for (const [hour, rest] of [[21, false], [22, true], [5, true], [6, false]]) assert.equal(L.resting(L.createWorld(hour * 3600)), rest);
 });

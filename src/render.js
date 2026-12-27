@@ -123,6 +123,7 @@
     snow: [C.small, '....#....', '.#..#..#.', '..#.#.#..', '...###...', '#########', '...###...', '..#.#.#..', '.#..#..#.'],
     thunder: [C.alert, '....###..', '...###...', '..###....', '.#######.', '....###..', '...##....', '..##.....', '..#......'],
   };
+  const NIGHTCAP = { ...PAL, Y: PAL.B, O: PAL.R }, SLIPPERS = { ...PAL, N: PAL.V };
   const SANTA = { ...PAL, Y: PAL.V, O: PAL.R };
   const FLICKER = '1011010010110'; // tenths of a second
 
@@ -193,6 +194,7 @@
 
     const weather = world.weather, sky = weather ? weather.kind : '';
     const raincoats = sky === 'rain' || sky === 'thunder', torso = raincoats ? RAINCOAT : PAL;
+    const rest = L.resting(world);
     const december = date.month === 11;
     const treat = world.scene && (world.scene.name === 'beer' || world.scene.name === 'cake');
     const timer = world.timer, timeUp = !!timer && timer.state === 'ringing';
@@ -313,12 +315,12 @@
       }
     }
 
-    function headOf(rows, x, top, flip, dirt = PAL) { // in December everybody wears a Santa hat
-      const santa = december && dirt === PAL;
-      sprite(rows, x - 6, top, flip, santa ? SANTA : dirt);
-      if (!santa) return;
+    function headOf(rows, x, top, flip, dirt = PAL) { // Santa hats in December, nightcaps at night
+      const hat = dirt !== PAL ? null : rest ? NIGHTCAP : december ? SANTA : null;
+      sprite(rows, x - 6, top, flip, hat || dirt);
+      if (!hat) return;
       const s = flip ? 1 : -1; // the tip hangs down at the back
-      rect(x + s * 4, top, 2, 2, PAL.V);
+      rect(x + s * 4, top, 2, 2, hat.Y);
       rect(x + s * 5 - (flip ? 0 : 1), top + 2, 2, 2, PAL.R);
     }
 
@@ -373,7 +375,7 @@
       rect(x - 4, y - 1, 8, 2, PAL.B);
       for (const k of [0, 1]) {
         const lx = x - 4 + k * 5, fy = k === swing ? 1 : 0;
-        rect(lx, y + 1, 3, 6 - fy, PAL.B); rect(lx, y + 7 - fy, 4, 2, PAL.N);
+        rect(lx, y + 1, 3, 6 - fy, PAL.B); rect(lx, y + 7 - fy, 4, 2, rest ? PAL.V : PAL.N);
       }
     }
 
@@ -489,7 +491,7 @@
       const top = y - 17 + bob;
 
       const dirt = w.sooty ? SOOT : PAL;
-      sprite(legs, x - 6, y - 5, flip, dirt);
+      sprite(legs, x - 6, y - 5, flip, rest && !w.sooty ? SLIPPERS : dirt);
       sprite(armsUp ? TORSO_UP : TORSO_DOWN, x - 6, top + 6, flip, w.sooty ? SOOT : torso);
       headOf(w.dizzy > 0 ? HEAD_BACK : w.role === 'sleeper' ? HEAD_SLEEPY : w.lookUp ? HEAD_UP : HEAD, x, top, flip, dirt);
       if (armsUp) {
@@ -561,6 +563,8 @@
           rect(x, cy2 + 2, 1, 4, PAL.K);
           rect(x + [0, 1, 0, -3][hand], cy2 + [2, 5, 6, 5][hand], hand % 2 ? 3 : 1, hand % 2 ? 1 : 3, PAL.K);
         }
+        if (rest && !ringing && !checking && !w.moving && world.crews.some(c => c) && world.tick % 240 < 90)
+          text5x7('PST!', flip ? x - 2 : x - 20, top - 11, C.small);
         if (checking) { // tick mark over his head
           rect(cx + 1 + Math.floor(w.check * 8) % 3, cy + 2, 1, 2, PAL.K); // pen
           [4, 5, 6, 5, 4, 3, 2, 1, 0].forEach((dy, i) => rect(x - 4 + i, top - 11 + dy, 1, 3, C.check));

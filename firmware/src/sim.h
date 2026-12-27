@@ -102,7 +102,7 @@ bool birthdayNames(const Birthday* list, int year, int month, int day, char* nam
 
 struct Surprises {
   uint32_t seed = 0;
-  int32_t wait = 0;                    // ticks until the next one
+  int32_t wait = 0;                    // ticks until the next one; -1 = now, even at night
   int32_t gagWait = 0;
   SceneKind last = SceneKind::None, lastGag = SceneKind::None;
   SceneKind treat = SceneKind::None;   // beer or cake that is due
@@ -154,6 +154,7 @@ void digitsOf(int minutes, int out[4]);
 void resetWorld(World& world, double seconds);  // to a time of day; detaches alarm, timer and surprises
 void startSurprises(Surprises& surprises, uint32_t seed);
 void stepWorld(World& world);
+bool resting(const World& world);  // night rest: nightcaps and slippers, no big surprises, only naps
 bool ringsSoon(const World& world);  // the alarm is on and will ring within the next 24 hours
 double wakeLevel(const World& world);  // 0..1 during the last minutes before the alarm, 1 from then on
 void snoozeAlarm(World& world);

@@ -120,6 +120,14 @@ if (mode === 'day') { // state of every worker at every tick
     }
     report('timer ' + n);
   });
+  for (let n = 0; n < 4; n++) { // night rest, also with a surprise asked for by the BOOT button
+    const s = L.createWorld((n % 2 ? 5 * 3600 : 22 * 3600) + 6 * 60 + 38);
+    s.surprises = L.createSurprises(n);
+    s.surprises.gagWait = 1500;
+    if (n > 1) s.surprises.wait = -1;
+    for (let k = 0; k < 5400; k++) { L.step(s); addState(s); addScene(s); if (k % 8 === 0) { frames++; addFrame(s, n === 3 ? 11 : 4); } }
+    report('rest ' + n);
+  }
   const people = [{ name: 'ANNA', day: 24, month: 5 }, { name: 'JÖRG-X', day: 24, month: 5 }, { name: 'YÜ Q.Ä', day: 29, month: 2 }];
   const long = ['MAXIMILIANE1', 'MAXIMILIANE2', 'MAXIMILIANE3'].map(name => ({ name, day: 24, month: 5 }));
   const trio = [...people.slice(0, 2), { ...people[2], day: 24, month: 5 }], nameless = [{ name: '', day: 24, month: 5 }];

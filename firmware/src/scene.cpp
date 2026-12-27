@@ -100,12 +100,16 @@ void rect(int x, int y, int w, int h, uint8_t color) {
   }
 }
 
-enum class Look : uint8_t { Normal, Sooty, Santa, Raincoat };
+enum class Look : uint8_t { Normal, Sooty, Santa, Raincoat, Nightcap, Slippers };
+bool rest = false;  // set by drawClock
 bool raincoats = false;  // set by drawClock
 bool december = false;  // set by drawClock
 
 uint8_t spriteColor(char c, Look look) {
   if (look == Look::Raincoat && (c == 'V' || c == 'W')) return Yellow;
+  if (look == Look::Nightcap && c == 'Y') return Trousers;
+  if (look == Look::Nightcap && c == 'O') return Pale;
+  if (look == Look::Slippers && c == 'N') return Vest;
   if (look == Look::Santa && c == 'Y') return Vest;
   if (look == Look::Santa && c == 'O') return Pale;
   if (look == Look::Sooty) {  // scorched helmet and clothes
@@ -330,11 +334,11 @@ void zzz(double timer, int x, int y) {  // drifting up
 }
 
 void headOf(const char* const* rows, int x, int top, bool flip, bool sooty = false) {
-  const bool santa = december && !sooty;  // in December everybody wears a Santa hat
-  sprite(rows, 6, x - 6, top, flip, santa ? Look::Santa : sooty ? Look::Sooty : Look::Normal);
-  if (!santa) return;
+  const Look look = sooty ? Look::Sooty : rest ? Look::Nightcap : december ? Look::Santa : Look::Normal;
+  sprite(rows, 6, x - 6, top, flip, look);
+  if (look != Look::Santa && look != Look::Nightcap) return;
   const int s = flip ? 1 : -1;  // the tip hangs down at the back
-  rect(x + s * 4, top, 2, 2, Vest);
+  rect(x + s * 4, top, 2, 2, look == Look::Santa ? Vest : Trousers);
   rect(x + s * 5 - (flip ? 0 : 1), top + 2, 2, 2, Pale);
 }
 
@@ -406,7 +410,7 @@ void seated(int x, int y, bool flip, const char* const* head, int nod, int swing
   for (int k = 0; k < 2; k++) {
     const int lx = x - 4 + k * 5, fy = k == swing;
     rect(lx, y + 1, 3, 6 - fy, Trousers);
-    rect(lx, y + 7 - fy, 4, 2, Brown);
+    rect(lx, y + 7 - fy, 4, 2, rest ? Vest : Brown);
   }
 }
 
@@ -587,7 +591,7 @@ void worker(const World& world, const Worker& w) {
   sprite(kick       ? KICKING
          : ouch     ? CLIMBING[0]
          : floating ? WALKING[world.tick / 6 % 2]
-         : climbing ? CLIMBING[step] : w.moving ? WALKING[step] : STAND, 5, x - 6, y - 5, flip, dirt);
+         : climbing ? CLIMBING[step] : w.moving ? WALKING[step] : STAND, 5, x - 6, y - 5, flip, rest && !w.sooty ? Look::Slippers : dirt);
   sprite(armsUp ? TORSO_UP : TORSO_DOWN, 6, x - 6, top + 6, flip, raincoats && !w.sooty ? Look::Raincoat : dirt);
   headOf(w.dizzy > 0 ? HEAD_BACK : w.role == Role::Sleeper ? HEAD_SLEEPY : w.lookUp ? HEAD_UP : HEAD, x, top, flip, w.sooty);
   if (armsUp) {
@@ -679,6 +683,9 @@ void worker(const World& world, const Worker& w) {
       rect(x, y0 + 2, 1, 4, Black);
       rect(x + dx[hand], y0 + dy[hand], hand % 2 ? 3 : 1, hand % 2 ? 1 : 3, Black);
     }
+    bool working = false;
+    for (const Crew& c : world.crews) working |= c.active;
+    if (rest && !ringing && !checking && !w.moving && working && world.tick % 240 < 90) text("PST!", flip ? x - 2 : x - 20, top - 11, Pale);
     if (checking) {  // tick mark over his head
       rect(cx + 1 + static_cast<int>(w.check * 8) % 3, cy + 2, 1, 2, Black);
       const int dy[9] = {4, 5, 6, 5, 4, 3, 2, 1, 0};
@@ -814,6 +821,7 @@ static void sign(const Timer& timer) {  // time left on the timer, held up by it
 void drawClock(const World& world, int seconds, const Date& date) {
   const Scene& scene = world.scene;
   december = date.month == 11;
+  rest = resting(world);
   const bool raining = scene.phase == ScenePhase::Rain;
   const double strike = raining ? scene.timer - 4.5 : -1;
   background(strike >= 0 && strike < 0.08 ? Sky : Wall);

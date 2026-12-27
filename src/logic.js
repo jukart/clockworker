@@ -653,26 +653,32 @@
                     leap: 0, fromX: 0, fromY: 0, toX: 0, toY: 0, helper: null, moving: false, anim: 0 };
   }
 
+  // Night rest: nightcaps and slippers, no big surprises, and napping is the only gag.
+  const REST_FROM = 22, REST_TO = 6; // hours
+  function resting(world) { return world.tick >= REST_FROM * HOUR || world.tick < REST_TO * HOUR; }
+
   function stepSurprises(world) {
     const s = world.surprises;
     if (!s) return;
-    if (s.wait > 0) s.wait--;
+    const rest = resting(world);
+    if (s.wait > 0 && !rest) s.wait--;
     if (s.gagWait > 0) s.gagWait--;
     if (world.tick % HOUR === 0) {
       const hour = world.tick / HOUR;
       if (s.birthday && hour >= 8 && hour <= 20) s.treat = 'cake';
       else if (world.weekday === 5 && hour >= 16 && hour <= 18) s.treat = 'beer';
     }
-    if (s.wait > 0 && s.gagWait > 0 && !s.wanted && !s.treat) return;
+    const due = s.wait < 0 || (s.wait === 0 && !rest); // below 0: asked for, even at night
+    if (!due && s.gagWait > 0 && !s.wanted && !s.treat) return;
     const next = (list, last) => list[(list.indexOf(last) + 1) % list.length];
     if (s.lastGag === 'dance' && isWet(world)) s.lastGag = 'rain'; // no shower gag in real rain
-    const name = s.wanted || s.treat || (s.wait > 0 ? next(GAGS, s.lastGag) : next(SCENES, s.last));
+    const name = s.wanted || s.treat || (due ? next(SCENES, s.last) : rest ? 'doze' : next(GAGS, s.lastGag));
     if (!canPlay(world, name)) return;
     startScene(world, name);
     s.wanted = '';
     if (TREATS.includes(name)) s.treat = '';
     else if (GAGS.includes(name)) {
-      s.lastGag = name;
+      if (!rest) s.lastGag = name;
       s.gagWait = gagPause(s);
     } else {
       s.last = name;
@@ -1040,7 +1046,7 @@
                 TICKS, digitsOf, leadSeconds, createWorld, step,
                 createAlarm, ringsOn, ringsSoon, waking, wakeLevel, WAKE, snoozeAlarm, dismissAlarm, alarmTone, alarmVolume,
                 createTimer, startTimer, stopTimer, timerTone, timerVolume,
-                createSurprises, birthdayNames, weatherKind, canPlay };
+                createSurprises, resting, birthdayNames, weatherKind, canPlay };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Clockworker = api;
 })(this);

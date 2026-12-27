@@ -60,10 +60,15 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 - While it rains or snows, the rain shower gag is skipped. Without a connection the weather disappears after two hours instead of showing old data.
 - The data comes from Open-Meteo.com (free for non-commercial use, no account). The service receives the town and its position. Without a town nothing is sent.
 
+## Night rest
+
+- From 22:00 to 6:00 the crew wears nightcaps and slippers, and the foreman whispers `PST!` while they work.
+- The big surprises wait until morning, and the only gag is the nap. The BOOT button still plays a surprise at any time.
+
 ## Special days
 
 - **Friday:** a crate of beer at 16, 17 and 18 o'clock, with `FEIERABEND!` in place of the date.
-- **December:** everybody wears a Santa hat, and a small decorated tree stands below the colon.
+- **December:** everybody wears a Santa hat by day, and a small decorated tree stands below the colon.
 - **Birthday:** a cake with candles and confetti every hour from 8 to 20 o'clock. Up to three birthdays with names, for `ALLES GUTE, ANNA!`; people who share a day are congratulated together.
 
 ## Only in the browser version
@@ -88,7 +93,6 @@ Nothing below is built yet.
 
 ## Clock functions
 
-- **Night rest:** at night the crew works in slippers and the big surprises stay away.
 - **Snooze after a power cut:** today a snoozed alarm is lost if the power fails.
 - **Austrian month name:** `JÄNNER` instead of `JANUAR`.
 
