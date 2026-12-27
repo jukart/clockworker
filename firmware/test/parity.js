@@ -82,6 +82,17 @@ if (mode === 'day') { // state of every worker at every tick
   w.surprises = L.createSurprises(4711);
   for (let k = 0; k < 2 * 1440 * 3600; k++) { L.step(w); addState(w); addScene(w); }
   report('two days');
+  [299.7, 12.3, 0, -90, -1799, -1801, 302].forEach((seconds, n) => { // snooze after a power cut
+    const s = L.createWorld(86390 + 1.5);
+    s.alarm = L.createAlarm(420, false);
+    add(L.resumeAlarm(s, seconds) ? 1 : 0);
+    for (let k = 0; k < 19000; k++) {
+      L.step(s); addState(s);
+      const left = L.alarmPending(s);
+      add(left === null ? -1 : Math.round(left * 60)); add(['idle', 'ringing', 'snoozed'].indexOf(s.alarm.state));
+    }
+    report('resumed ' + n);
+  });
   const d = L.createWorld(15 * 3600 + 3590); // Friday, then a birthday
   d.weekday = 5;
   d.surprises = L.createSurprises(5);

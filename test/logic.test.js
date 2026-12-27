@@ -370,3 +370,29 @@ test('a surprise can still be asked for at night', () => {
   assert.ok(w.surprises.wait > 0);
   for (const [hour, rest] of [[21, false], [22, true], [5, true], [6, false]]) assert.equal(L.resting(L.createWorld(hour * 3600)), rest);
 });
+
+test('a snoozed or ringing alarm survives a power cut', () => {
+  // The power fails `before` seconds into the snooze (or while it rings) and is back `gap` seconds later
+  const restart = (snoozed, before, gap) => {
+    const w = worldWithAlarm(86100, 1436); // rings shortly before midnight
+    run(w, 60 * L.TICKS + 1);
+    assert.equal(w.alarm.state, 'ringing');
+    if (snoozed) L.snoozeAlarm(w);
+    run(w, before * L.TICKS);
+    const pending = L.alarmPending(w);
+    assert.equal(pending, snoozed ? 300 - before : 0);
+    const again = L.createWorld((w.tick / L.TICKS + gap) % 86400);
+    again.alarm = L.createAlarm(1436, w.alarm.enabled);
+    const resumed = L.resumeAlarm(again, pending - gap);
+    let wait = 0;
+    while (resumed && again.alarm.state !== 'ringing' && wait < 400) { run(again, 1); wait += 1 / L.TICKS; }
+    return resumed ? Math.round(wait) : null;
+  };
+  assert.equal(restart(true, 100, 50), 150);   // in time: rings exactly when it should
+  assert.equal(restart(true, 100, 500), 0);    // too late: rings at once
+  assert.equal(restart(false, 20, 60), 0);     // it was ringing: goes on
+  assert.equal(restart(true, 0, 3600), null);  // an hour later it stays silent
+  const w = worldWithAlarm(3600, 420);
+  assert.equal(L.alarmPending(w), null);
+  assert.equal(L.resumeAlarm(w, 7200), false); // nonsense, for example after a clock change
+});

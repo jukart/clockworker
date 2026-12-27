@@ -128,6 +128,24 @@ static void saveAlarmIfChanged() {
   prefs.putInt("repeat", static_cast<int>(repeat));
 }
 
+// A snoozed or ringing alarm survives a power cut: the moment it is to ring is stored as seconds
+// since 1970, 0 = nothing pending. Written only when the state changes, to spare the flash.
+static AlarmState storedState = AlarmState::Idle;
+
+static void resumeRing(int64_t now) {
+  const int64_t ringAt = prefs.getLong64("ringAt", 0);
+  if (!ringAt) return;
+  if (!resumeAlarm(world, static_cast<double>(ringAt - now))) prefs.putLong64("ringAt", 0);
+  storedState = alarmClock.state;
+}
+
+static void rememberRing(int64_t now) {
+  if (storedState == alarmClock.state) return;
+  storedState = alarmClock.state;
+  const double seconds = alarmPending(world);
+  prefs.putLong64("ringAt", seconds < 0 ? 0 : now + static_cast<int64_t>(seconds + 0.5));
+}
+
 static void loadLight() {
   light.day = constrain(prefs.getInt("day", light.day), 10, 100);
   light.night = constrain(prefs.getInt("night", light.night), 10, 100);
@@ -486,6 +504,7 @@ void loop() {
     world.alarm = &alarmClock;
     world.surprises = &surprises;
     world.timer = &timer;
+    resumeRing(tv.tv_sec);
     running = true;
   } else {
     for (; behind > 0; behind--) stepWorld(world);
@@ -496,6 +515,7 @@ void loop() {
   world.weather = weather.now;
 
   handleTouch();
+  rememberRing(tv.tv_sec);
   const bool timeUp = timer.state == TimerState::Ringing;
   sound = alarmClock.state == AlarmState::Ringing ? AlarmTune : timeUp ? TimerBeeps : Silence;
   if (page == Page::Clock) saveAlarmIfChanged();

@@ -336,6 +336,22 @@
     gain.gain.setTargetAtTime(hz ? 0.15 * (alarmFirst ? Clockworker.alarmVolume(world) : Clockworker.timerVolume(timer)) : 0, audio.currentTime, 0.004);
   }
 
+  // A snoozed or ringing alarm survives a reload: when it is to ring, in ms since 1970, 0 = nothing pending
+  let ringAt = 0, ringState = 'idle';
+  try { ringAt = Number(localStorage.getItem('clockworker-ring-at')) || 0; } catch { /* none */ }
+  function resumeRing() {
+    if (ringAt && !anchor && !Clockworker.resumeAlarm(world, (ringAt - Date.now()) / 1000)) ringAt = 0;
+  }
+  function rememberRing() {
+    const state = anchor ? 'idle' : alarm.state; // not for test times
+    if (state === ringState) return;
+    ringState = state;
+    ringAt = state === 'idle' ? 0 : Math.round(Date.now() + Clockworker.alarmPending(world) * 1000);
+    try { localStorage.setItem('clockworker-ring-at', ringAt); } catch { /* not saved */ }
+  }
+  resumeRing();
+  if (!ringAt) try { localStorage.removeItem('clockworker-ring-at'); } catch { /* none */ }
+
   let updatedAt = Date.now();
   function update() { // bring the simulation and sound up to the shown time
     const { seconds: shown, date } = shownNow();
@@ -348,9 +364,11 @@
     updatedAt = Date.now();
     if (behind > 600 * Clockworker.TICKS || behind < -Clockworker.TICKS) {
       newWorld(shown);
+      resumeRing();
       if (timer.state === 'running') timer.left = Math.max(1, timer.left - away); // it ran on while the computer slept
     } else for (; behind > 0; behind--) Clockworker.step(world);
     world.weekday = date.getDay();
+    rememberRing();
     if (shownEnabled !== alarm.enabled || $('alarmOn').checked !== alarmActive()) showAlarm(); // it rang or was stopped
     // Only when it changes: Safari drops a click if the label is replaced while the button is pressed
     const label = timer.state === 'idle' ? 'Start' : 'Stop';

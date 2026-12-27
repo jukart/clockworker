@@ -159,5 +159,10 @@ bool ringsSoon(const World& world);  // the alarm is on and will ring within the
 double wakeLevel(const World& world);  // 0..1 during the last minutes before the alarm, 1 from then on
 void snoozeAlarm(World& world);
 void dismissAlarm(World& world);
+// After a power cut: carry on with a snoozed or ringing alarm that was to ring in `seconds`,
+// less than 0 if that moment has passed. More than half an hour late it is pointless.
+bool resumeAlarm(World& world, double seconds);
+// The other way round: seconds until it rings (again); 0 while it rings, -1 if nothing is pending.
+double alarmPending(const World& world);
 int alarmToneAt(int32_t ticks);       // Hz, 0 = silence
 double alarmVolumeAt(int32_t ticks);  // 0..1

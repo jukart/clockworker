@@ -93,6 +93,22 @@ int main(int, char** argv) {
     w.surprises = &surprises;
     for (int k = 0; k < 2 * 1440 * 3600; k++) { stepWorld(w); addState(w); addScene(w); }
     report("two days", -1);
+    const double late[7] = {299.7, 12.3, 0, -90, -1799, -1801, 302};
+    for (int n = 0; n < 7; n++) {  // snooze after a power cut
+      World s;
+      Alarm alarm;
+      resetWorld(s, 86390 + 1.5);
+      s.alarm = &alarm;
+      add(resumeAlarm(s, late[n]) ? 1 : 0);
+      for (int k = 0; k < 19000; k++) {
+        stepWorld(s);
+        addState(s);
+        const double left = alarmPending(s);
+        add(left < 0 ? -1 : static_cast<int>(std::floor(left * 60 + 0.5)));
+        add(static_cast<int>(alarm.state));
+      }
+      report("resumed", n);
+    }
     World d;
     Surprises special;
     resetWorld(d, 15 * 3600 + 3590);

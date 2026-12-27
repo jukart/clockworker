@@ -372,6 +372,19 @@
     stopRinging(world, 'snoozed');
   }
 
+  // After a power cut or a reload: carry on with a snoozed or ringing alarm that was to ring in
+  // `seconds`, less than 0 if that moment has passed. More than half an hour late it is pointless.
+  function resumeAlarm(world, seconds) {
+    if (world.alarm.state !== 'idle' || seconds * TICKS > SNOOZE + TICKS || seconds < -30 * 60) return false;
+    world.alarm.until = (world.tick + Math.max(0, Math.floor(seconds * TICKS))) % DAY;
+    world.alarm.state = 'snoozed'; // if it is due, it rings on the next tick
+    return true;
+  }
+  // The other way round: seconds until it rings (again); 0 while it rings, null if nothing is pending.
+  function alarmPending(world) {
+    const a = world.alarm;
+    return a.state === 'idle' ? null : a.state === 'ringing' ? 0 : (a.until - world.tick + DAY) % DAY / TICKS;
+  }
   function dismissAlarm(world) { stopRinging(world, 'idle'); }
 
   function stepAlarm(world) {
@@ -1044,7 +1057,7 @@
 
   const api = { SCREEN_W, SCREEN_H: 240, FLOOR_Y, DIGIT_X, DIGIT_Y, DIGIT_MASK, SEGMENTS,
                 TICKS, digitsOf, leadSeconds, createWorld, step,
-                createAlarm, ringsOn, ringsSoon, waking, wakeLevel, WAKE, snoozeAlarm, dismissAlarm, alarmTone, alarmVolume,
+                createAlarm, ringsOn, ringsSoon, waking, wakeLevel, WAKE, snoozeAlarm, dismissAlarm, resumeAlarm, alarmPending, alarmTone, alarmVolume,
                 createTimer, startTimer, stopTimer, timerTone, timerVolume,
                 createSurprises, resting, birthdayNames, weatherKind, canPlay };
   if (typeof module !== 'undefined') module.exports = api;

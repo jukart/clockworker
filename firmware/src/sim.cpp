@@ -1204,6 +1204,19 @@ void snoozeAlarm(World& world) {
 
 void dismissAlarm(World& world) { stopRinging(world, AlarmState::Idle); }
 
+bool resumeAlarm(World& world, double seconds) {
+  if (world.alarm->state != AlarmState::Idle || seconds * TICKS > SNOOZE + TICKS || seconds < -30 * 60) return false;
+  world.alarm->until = (world.tick + std::max(0, static_cast<int>(std::floor(seconds * TICKS)))) % DAY;
+  world.alarm->state = AlarmState::Snoozed;  // if it is due, it rings on the next tick
+  return true;
+}
+
+double alarmPending(const World& world) {
+  const Alarm& a = *world.alarm;
+  if (a.state == AlarmState::Idle) return -1;
+  return a.state == AlarmState::Ringing ? 0 : (a.until - world.tick + DAY) % DAY / static_cast<double>(TICKS);
+}
+
 int alarmToneAt(int32_t ticks) {
   const int note = TUNE[ticks / NOTE_TICKS % 32];
   return note == WHISTLE ? (ticks % 4 < 2 ? 2350 : 2100) : note;
