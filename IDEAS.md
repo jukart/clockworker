@@ -12,7 +12,7 @@ Built and tested in the browser and in simulation. The firmware builds, but has 
 ## Clock
 
 - Big seven-segment digits with a colon, rebuilt by tiny workers whenever the minute changes. The last piece goes on exactly when the new minute starts.
-- Small clock with seconds, and the date in German with full day and month names.
+- Small clock with seconds, and the date in German with full day and month names (`JÄNNER`, the Austrian way).
 - If the time is changed, the crew repairs the digits at once, at a faster pace.
 
 ## The crew
@@ -94,7 +94,6 @@ Nothing below is built yet.
 
 ## Clock functions
 
-- **Austrian month name:** `JÄNNER` instead of `JANUAR`.
 
 ## Hardware
 

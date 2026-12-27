@@ -77,7 +77,7 @@ const Glyph FONT[] = {
     {'%', {24, 25, 2, 4, 8, 19, 3}}, {'/', {1, 1, 2, 4, 8, 16, 16}}, {'+', {0, 4, 4, 31, 4, 4, 0}}, {'-', {0, 0, 0, 31, 0, 0, 0}},
 };
 const char* const DAYS[] = {"SONNTAG", "MONTAG", "DIENSTAG", "MITTWOCH", "DONNERSTAG", "FREITAG", "SAMSTAG"};
-const char* const MONTHS[] = {"JANUAR", "FEBRUAR", "M~RZ", "APRIL", "MAI", "JUNI", "JULI", "AUGUST",
+const char* const MONTHS[] = {"J~NNER", "FEBRUAR", "M~RZ", "APRIL", "MAI", "JUNI", "JULI", "AUGUST",
                               "SEPTEMBER", "OKTOBER", "NOVEMBER", "DEZEMBER"};
 
 void rect(int x, int y, int w, int h, uint8_t color) {

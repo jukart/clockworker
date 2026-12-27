@@ -81,7 +81,7 @@
   FONT['°'] = [12, 18, 18, 12, 0, 0, 0];
   FONT['?'] = [14, 17, 1, 2, 4, 0, 4];
   const DAYS = ['SONNTAG', 'MONTAG', 'DIENSTAG', 'MITTWOCH', 'DONNERSTAG', 'FREITAG', 'SAMSTAG'];
-  const MONTHS = ['JANUAR', 'FEBRUAR', 'MÄRZ', 'APRIL', 'MAI', 'JUNI', 'JULI', 'AUGUST',
+  const MONTHS = ['JÄNNER', 'FEBRUAR', 'MÄRZ', 'APRIL', 'MAI', 'JUNI', 'JULI', 'AUGUST',
                   'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DEZEMBER'];
 
   const BELL = ['....#....', '...###...', '..#####..', '..#####..', '..#####..', '.#######.', '#########', '....#....'];
