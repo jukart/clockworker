@@ -157,6 +157,7 @@
     function lampLight(px, py) { // true if a helmet lamp shines there
       if (py < L.FLOOR_Y - 50) return false; // out of reach
       return world.workers.some(w => {
+        if (w.inside) return false;
         const x = Math.round(w.x), y = Math.round(w.y), dx = (px - x) * w.dir, dy = Math.abs(py - (y - 13));
         const near = (px - x) * (px - x) + (py - y + 9) * (py - y + 9) <= 130;
         return near || (dx >= 0 && dx * dx + dy * dy <= 3600 && dy * 8 <= dx * 3 + 16);
@@ -385,6 +386,23 @@
       rect(x + s * 5 - (flip ? 0 : 1), top + 2, 2, 2, PAL.R);
     }
 
+    function office() { // the foreman's
+      const man = world.workers[0], y = L.FLOOR_Y;
+      const open = !man.inside && !man.hidden && man.moving && Math.abs(man.x - L.DOOR) < 9;
+      rect(2, y - 24, 46, 24, PAL.G);
+      for (let x = 4; x < 48; x += 4) rect(x, y - 24, 1, 24, PAL.B);
+      rect(1, y - 26, 48, 2, sky === 'snow' ? PAL.R : PAL.N);
+      rect(5, y - 18, 12, 18, PAL.N); rect(6, y - 17, 10, 17, open ? PAL.K : PAL.V);
+      if (!open) rect(14, y - 9, 1, 2, PAL.K);
+      rect(20, y - 24, 27, 9, C.floor); text5x7('BÜRO', 22, y - 23, PAL.G);
+      rect(22, y - 13, 20, 11, PAL.N); rect(23, y - 12, 18, 9, !man.inside ? C.wall : rest ? C.lit : C.ladder);
+      if (!man.inside) return;
+      const left = Math.floor(world.tick / 300) % 2 === 1;
+      headOf(rest ? HEAD_SLEEPY : HEAD, 32, y - 10 + (rest ? Math.floor(world.tick / 60) % 2 : 0), left);
+      rect(27, y - 4, 10, 1, PAL.V);
+      if (rest) zzz(world.tick / 60, 44, y - 15);
+    }
+
     function tree() {
       rect(158, 217, 4, 5, PAL.N);
       for (let k = 0; k < 3; k++) for (let j = 0; j < 14; j++) { // three tiers
@@ -524,7 +542,7 @@
     }
 
     function worker(w) {
-      if (w.hidden) return;
+      if (w.hidden || w.inside) return;
       const x = Math.round(w.x), y = Math.round(w.y - (w.hop || 0)), flip = w.dir < 0;
       const raised = w.ladder > 0;
       if (w.role === 'rigger') crane(w, x, y);
@@ -609,9 +627,10 @@
         for (let i = -13; i < 15; i += 5) rect(x + i, y - 8, 1, 3, C.ladder);
       }
       if (w.role === 'foreman') {
-        const checking = w.check > 0;
-        const cx = flip ? x - 8 : x + 4, cy = checking ? top + 4 : top + 7; // clipboard
+        const checking = w.check > 0, noting = w.plan === 2 && w.timer > 0;
+        const cx = flip ? x - 8 : x + 4, cy = checking || noting ? top + 4 : top + 7; // clipboard
         rect(cx, cy, 5, 6, PAL.N); rect(cx + 1, cy + 1, 3, 4, PAL.R);
+        if (noting) rect(cx + 1 + Math.floor(world.tick / 8) % 3, cy + 2, 1, 2, PAL.K); // pen
         const whistling = ringing || (onBreak && (scene.phase === 'call' || scene.phase === 'warn')) ||
           (scene && scene.phase === 'caught' && scene.timer > 0);
         if (whistling && !checking && !w.moving) { // whistle, with sound lines on the beat
@@ -721,6 +740,8 @@
     smallTime();
     alarmStatus();
     if (weather) temperature();
+
+    office();
 
     // colon: two 11px bevelled dots, level with the middle of the upper and lower segments
     for (const seg of [1, 2]) {

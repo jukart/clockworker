@@ -19,6 +19,7 @@ enum class Phase : uint8_t { Shift, Fetch, Extend, Up, Work, Down, Collapse, Han
 enum class Repeat : uint8_t { Once, Daily, Weekdays, Weekend };
 enum class AlarmState : uint8_t { Idle, Ringing, Snoozed };
 
+constexpr int DOOR = 11;  // x of the door of the foreman's office
 struct Worker {
   Role role;
   int side;  // -1 = left edge, 1 = right edge
@@ -34,6 +35,8 @@ struct Worker {
   bool cake = false;    // guest with the trolley: cake or beer
   bool sooty = false;   // struck by lightning
   bool hidden = false;  // foreman: aboard the UFO
+  bool inside = false;  // foreman: in his office
+  int plan = 0;         // foreman with nothing else to do: 0 undecided, 1 on his round, 2 taking notes, 3 back to the office
   double dizzy = 0;     // foreman: seconds left with his helmet on backwards
 };
 

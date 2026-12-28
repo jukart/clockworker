@@ -14,7 +14,7 @@ static void addState(const World& w) {
     add(static_cast<int>(k.role));
     add(static_cast<int>(k.phase));
     add(k.dir + 1);
-    add(k.holding + 2 * k.moving + 4 * k.lookUp);
+    add(k.holding + 2 * k.moving + 4 * k.lookUp + 8 * k.inside + 16 * k.plan);
     for (double v : {k.x, k.y, k.ladder, k.timer, k.hop, k.check}) add(static_cast<int64_t>(std::floor(v * 4096)));
   }
 }

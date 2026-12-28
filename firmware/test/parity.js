@@ -25,7 +25,7 @@ function addState(w) {
   w.masks.forEach(add);
   for (const k of w.workers) {
     add(ROLES.indexOf(k.role)); add(PHASES.indexOf(k.phase)); add(k.dir + 1);
-    add(+k.holding + 2 * +k.moving + 4 * +!!k.lookUp);
+    add(+k.holding + 2 * +k.moving + 4 * +!!k.lookUp + 8 * +!!k.inside + 16 * (k.plan || 0));
     for (const v of [k.x, k.y, k.ladder, k.timer, k.hop || 0, k.check || 0]) add(Math.floor(v * 4096));
   }
 }

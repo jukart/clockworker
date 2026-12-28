@@ -8,6 +8,7 @@
   const WALK = 55, CLIMB = 50, EXTEND = 170, CRANE = 40; // px/s
   const WORK_TIME = 0.8, PASS_TIME = 0.35;        // s
   const HURRY = 1.8;                              // speed-up for a crew that is behind the clock
+  const DOOR = 11;                                // x of the door of the foreman's office
   const EARLY = 4, CHECK_TIME = 1.6;              // s: foreman's head start, and ticking off the job
   const CRANE_TOP = -12;                          // feet of a crane worker who is out of sight
   const TICKS = 60, DT = 1 / TICKS;               // fixed simulation rate, ticks per second
@@ -81,6 +82,8 @@
     foreman.lookUp = false;
     foreman.hidden = false; // aboard the UFO
     foreman.dizzy = 0; // seconds left with his helmet on backwards
+    foreman.inside = false; // in his office
+    foreman.plan = 0; // with nothing else to do: 0 undecided, 1 on his round, 2 taking notes, 3 back to the office
     foreman.check = 0; // seconds left of ticking off a finished change
     const world = {
       tick: minutes * MINUTE,                           // time of day
@@ -419,7 +422,7 @@
 
   // --- Timer: a worker at the left edge holds up a sign with the time left. He is not part of
   // world.workers, so he disturbs neither the crews nor the surprises. ---
-  const TIMER_X = 20, TIMER_RING = 3 * MINUTE; // it gives up after this long
+  const TIMER_X = 64, TIMER_RING = 3 * MINUTE; // it gives up after this long
 
   function createTimer(minutes = 5) {
     return { minutes, state: 'idle', left: 0, ticks: 0, man: makeWorker('timekeeper', -1, -OFFSCREEN) }; // state: idle, running, ringing
@@ -791,10 +794,10 @@
       return;
     }
     if (name === 'ufo') { // comes for the foreman, while a colleague looks on
-      const foreman = world.workers[0], side = foreman.x < 160 ? 1 : -1;
-      const helper = addHelper(world, 'witness', side, foreman.x + side * 40);
+      const x = Math.max(world.workers[0].x, 48), side = x < 160 ? 1 : -1; // not in front of his office
+      const helper = addHelper(world, 'witness', side, x + side * 40);
       world.scene = { name, phase: 'arrive', timer: 0, helper, minute: 0, x: 370, y: UFO.far,
-                      fromX: 370, fromY: UFO.far, toX: foreman.x, toY: UFO.hover };
+                      fromX: 370, fromY: UFO.far, toX: x, toY: UFO.hover };
       return;
     }
     const beds = catBeds(world);
@@ -1073,10 +1076,12 @@
   }
 
   function stepForeman(world, w, site, next, dt) {
-    w.lookUp = false;
+    const inside = w.inside, plan = w.plan;
+    w.lookUp = w.inside = false; // whatever comes up, he storms out
+    w.plan = 0;
     if (w.dizzy > 0) w.dizzy -= dt;
     if (heldByUfo(world, w)) {
-      w.lookUp = world.scene.phase === 'arrive';
+      if (world.scene.phase === 'arrive') w.lookUp = walkTo(w, world.scene.toX, dt);
       w.timer = 1;
       w.target = w.x;
       return;
@@ -1137,11 +1142,26 @@
       w.target = w.x;
       return;
     }
-    if (w.timer > 0) { w.timer -= dt; return; }
-    if (walkTo(w, w.target, dt * 0.45)) { // nothing to do: stroll
-      w.timer = 2 + random(world) * 5;
-      w.target = Math.round(30 + random(world) * 260);
+    if (scene && scene.name === 'night') { // where has the light gone?
+      w.lookUp = walkTo(w, 100, dt);
+      w.timer = 1;
+      return;
     }
+    // Nothing to do: sometimes a round to inspect a digit, then into the office
+    if (inside) { w.inside = true; return; }
+    w.plan = plan;
+    if (w.timer > 0) { w.timer -= dt; w.lookUp = plan === 2; return; }
+    if (plan === 0 && !resting(world) && !isWet(world) && random(world) < 0.4) {
+      w.plan = 1;
+      w.target = DIGIT_X[Math.floor(random(world) * 4)] + 27;
+    } else if (plan === 0 || plan === 2) {
+      w.plan = 3;
+      w.target = DOOR;
+    }
+    if (!walkTo(w, w.target, dt * (w.plan === 1 ? 0.6 : 0.8))) return;
+    if (w.plan === 1) { w.plan = 2; w.timer = 3; return; }
+    w.plan = 0;
+    w.inside = true;
   }
 
   // Advance one tick (1/60 s).
@@ -1208,7 +1228,7 @@
     if (world.tick === 0) world.weekday = (world.weekday + 1) % 7;
   }
 
-  const api = { SCREEN_W, SCREEN_H: 240, FLOOR_Y, DIGIT_X, DIGIT_Y, DIGIT_MASK, SEGMENTS,
+  const api = { DOOR, SCREEN_W, SCREEN_H: 240, FLOOR_Y, DIGIT_X, DIGIT_Y, DIGIT_MASK, SEGMENTS,
                 TICKS, digitsOf, leadSeconds, createWorld, step,
                 createAlarm, ringsOn, ringsSoon, waking, wakeLevel, WAKE, snoozeAlarm, dismissAlarm, resumeAlarm, ringMissedAlarm, alarmPending, alarmTone, alarmVolume,
                 createTimer, startTimer, stopTimer, timerTone, timerVolume,

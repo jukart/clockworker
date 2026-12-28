@@ -250,6 +250,7 @@ int lightLevel(const Scene& s) {
 bool lampLight(const World& world, int px, int py) {  // true if a helmet lamp shines there
   if (py < FLOOR_Y - 50) return false;                // out of reach
   for (const Worker& w : world.workers) {
+    if (w.inside) continue;
     const int x = roundOf(w.x), y = roundOf(w.y), dx = (px - x) * w.dir, dy = std::abs(py - (y - 13));
     if ((px - x) * (px - x) + (py - y + 9) * (py - y + 9) <= 130) return true;
     if (dx >= 0 && dx * dx + dy * dy <= 3600 && dy * 8 <= dx * 3 + 16) return true;
@@ -345,6 +346,26 @@ void headOf(const char* const* rows, int x, int top, bool flip, bool sooty = fal
   const int s = flip ? 1 : -1;  // the tip hangs down at the back
   rect(x + s * 4, top, 2, 2, look == Look::Santa ? Vest : Trousers);
   rect(x + s * 5 - (flip ? 0 : 1), top + 2, 2, 2, Pale);
+}
+
+void office(const World& world) {  // the foreman's
+  const Worker& man = world.workers.front();
+  const int y = FLOOR_Y;
+  const bool open = !man.inside && !man.hidden && man.moving && std::fabs(man.x - DOOR) < 9;
+  rect(2, y - 24, 46, 24, Grey);
+  for (int x = 4; x < 48; x += 4) rect(x, y - 24, 1, 24, Trousers);
+  rect(1, y - 26, 48, 2, world.weather.kind == WeatherKind::Snow ? Pale : Brown);
+  rect(5, y - 18, 12, 18, Brown);
+  rect(6, y - 17, 10, 17, open ? Black : Vest);
+  if (!open) rect(14, y - 9, 1, 2, Black);
+  rect(20, y - 24, 27, 9, Floor);
+  text("B}RO", 22, y - 23, Grey);
+  rect(22, y - 13, 20, 11, Brown);
+  rect(23, y - 12, 18, 9, !man.inside ? Wall : rest ? Lit : Sky);
+  if (!man.inside) return;
+  headOf(rest ? HEAD_SLEEPY : HEAD, 32, y - 10 + (rest ? world.tick / 60 % 2 : 0), world.tick / 300 % 2 == 1);
+  rect(27, y - 4, 10, 1, Vest);
+  if (rest) zzz(world.tick / 60.0, 44, y - 15);
 }
 
 void tree(const World& world) {
@@ -633,7 +654,7 @@ void snowOn(int cx, int y, bool vertical) {  // settled on a bar whose top edge 
 }
 
 void worker(const World& world, const Worker& w) {
-  if (w.hidden) return;
+  if (w.hidden || w.inside) return;
   const bool ringing = world.alarm && world.alarm->state == AlarmState::Ringing;
   const Scene& scene = world.scene;
   const bool onBreak = scene.kind == SceneKind::Break;
@@ -739,10 +760,11 @@ void worker(const World& world, const Worker& w) {
     for (int i = -13; i < 15; i += 5) rect(x + i, y - 8, 1, 3, Sky);
   }
   if (w.role == Role::Foreman) {
-    const bool checking = w.check > 0;
-    const int cx = flip ? x - 8 : x + 4, cy = checking ? top + 4 : top + 7;  // clipboard
+    const bool checking = w.check > 0, noting = w.plan == 2 && w.timer > 0;
+    const int cx = flip ? x - 8 : x + 4, cy = checking || noting ? top + 4 : top + 7;  // clipboard
     rect(cx, cy, 5, 6, Brown);
     rect(cx + 1, cy + 1, 3, 4, Pale);
+    if (noting) rect(cx + 1 + world.tick / 8 % 3, cy + 2, 1, 2, Black);  // pen
     const bool whistling =
         ringing || (onBreak && (scene.phase == ScenePhase::Call || scene.phase == ScenePhase::Warn)) ||
         (scene.phase == ScenePhase::Caught && scene.timer > 0);
@@ -940,6 +962,8 @@ void drawClock(const World& world, int seconds, const Date& date) {
   smallTime(seconds);
   if (world.alarm) alarmStatus(world);
   if (sky != WeatherKind::None) temperature(world.weather);
+
+  office(world);
 
   for (int seg : {1, 2}) {  // colon
     const int y = DIGIT_Y + SEGMENTS[seg].cy - 5;

@@ -20,7 +20,7 @@ Built and tested in the browser and in simulation. The firmware builds, but has 
 - **Ladder workers** do the middle and the lower half. They remove and fit the pieces, and reuse a removed piece in the same digit where they can.
 - **Carriers** bring missing pieces and take away spare ones.
 - **Crane worker** rides in on the hook and does the upper half: the top bar and the two upper side pieces. He swings from one to the next and reuses a piece where he can.
-- **Foreman** goes to the biggest job, watches, and ticks it off when it is done. In between he strolls around.
+- **Foreman** goes to the biggest job, watches, and ticks it off when it is done. In between he has an office to go to.
 
 ## Alarm
 
@@ -65,6 +65,12 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 
 - From 22:00 to 6:00 the crew wears nightcaps and slippers, and the foreman whispers `PST!` while they work.
 - The big surprises wait until morning, and the only gag is the nap. The BOOT button still plays a surprise at any time.
+
+## The foreman's office
+
+- A site hut (BÜRO) in the corner. With nothing to do the foreman sits at the window; at night he dozes there.
+- Now and then he makes a round, looks at one of the digits and takes notes, but not at night or in the rain.
+- For every change, the alarm, the pigeon, the UFO or a power cut he comes out in time.
 
 ## Cleaning
 

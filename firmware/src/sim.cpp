@@ -484,7 +484,7 @@ void startScene(World& world, SceneKind kind) {
     return;
   }
   if (kind == SceneKind::Ufo) {  // comes for the foreman, while a colleague looks on
-    const double x = world.workers.front().x;
+    const double x = std::max(world.workers.front().x, 48.0);  // not in front of his office
     const int side = x < 160 ? 1 : -1;
     s.phase = ScenePhase::Arrive;
     s.helper = addHelper(world, Role::Witness, side, x + side * 40);
@@ -1036,10 +1036,13 @@ int foremanSite(const World& world, const BigJob& job, int ticksLeft) {
 }
 
 void stepForeman(World& world, Worker& w, int site, const int next[4], double dt) {
-  w.lookUp = false;
+  const bool inside = w.inside;
+  const int plan = w.plan;
+  w.lookUp = w.inside = false;  // whatever comes up, he storms out
+  w.plan = 0;
   if (w.dizzy > 0) w.dizzy -= dt;
   if (heldByUfo(world, w)) {
-    w.lookUp = world.scene.phase == ScenePhase::Arrive;
+    if (world.scene.phase == ScenePhase::Arrive) w.lookUp = walkTo(w, world.scene.toX, dt);
     w.timer = 1;
     w.target = w.x;
     return;
@@ -1111,14 +1114,37 @@ void stepForeman(World& world, Worker& w, int site, const int next[4], double dt
     w.target = w.x;
     return;
   }
-  if (w.timer > 0) {
-    w.timer -= dt;
+  if (scene.kind == SceneKind::Night) {  // where has the light gone?
+    w.lookUp = walkTo(w, 100, dt);
+    w.timer = 1;
     return;
   }
-  if (walkTo(w, w.target, dt * 0.45)) {  // nothing to do: stroll
-    w.timer = 2 + random01(world.seed) * 5;
-    w.target = std::floor(30 + random01(world.seed) * 260 + 0.5);
+  // Nothing to do: sometimes a round to inspect a digit, then into the office
+  if (inside) {
+    w.inside = true;
+    return;
   }
+  w.plan = plan;
+  if (w.timer > 0) {
+    w.timer -= dt;
+    w.lookUp = plan == 2;
+    return;
+  }
+  if (plan == 0 && !resting(world) && world.weather.kind < WeatherKind::Rain && random01(world.seed) < 0.4) {
+    w.plan = 1;
+    w.target = DIGIT_X[static_cast<int>(random01(world.seed) * 4)] + 27;
+  } else if (plan == 0 || plan == 2) {
+    w.plan = 3;
+    w.target = DOOR;
+  }
+  if (!walkTo(w, w.target, dt * (w.plan == 1 ? 0.6 : 0.8))) return;
+  if (w.plan == 1) {
+    w.plan = 2;
+    w.timer = 3;
+    return;
+  }
+  w.plan = 0;
+  w.inside = true;
 }
 
 void stepBanger(const World& world, Worker& w, double dt) {
@@ -1293,7 +1319,7 @@ static void stepTimer(World& world) {
   Worker& m = t.man;
   const double beat = t.ticks % 30 / 30.0;
   m.moving = false;
-  if (walkTo(m, t.state == TimerState::Idle ? edgeOf(-1) : 20, DT)) m.dir = 1;
+  if (walkTo(m, t.state == TimerState::Idle ? edgeOf(-1) : 64, DT)) m.dir = 1;
   m.anim = m.moving ? m.anim + DT : 0;
   m.hop = t.state == TimerState::Ringing ? 4 * 4 * beat * (1 - beat) : 0;
 }

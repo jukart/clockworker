@@ -492,3 +492,20 @@ test('all dirt has a cause: dust, the pigeon or the cat', () => {
   }
   assert.ok(causes.dust > 100 && causes.pigeon > 5 && causes.cat > 1, JSON.stringify(causes));
 });
+
+test('the foreman has a plan: on site, on his round or in his office', t => {
+  const share = (from, hours) => {
+    const w = L.createWorld(from * 3600), n = { inside: 0, round: 0 };
+    for (let k = 0; k < hours * 3600 * L.TICKS; k++) {
+      L.step(w);
+      const f = w.workers[0];
+      if (f.inside) { n.inside++; assert.ok(f.x === L.DOOR && !w.crews.some(c => c && c.late), 'in the office'); }
+      if (f.plan === 1 || f.plan === 2) n.round++;
+    }
+    return { inside: n.inside / (hours * 3600 * L.TICKS), round: n.round / (hours * 3600 * L.TICKS) };
+  };
+  const day = share(8, 6), night = share(0, 5);
+  assert.ok(day.inside > 0.3 && day.round > 0.03, JSON.stringify(day));
+  assert.ok(night.inside > day.inside && night.round === 0, JSON.stringify(night));
+  t.diagnostic(`in the office: ${Math.round(day.inside * 100)} % by day, ${Math.round(night.inside * 100)} % at night; on his round: ${Math.round(day.round * 100)} %`);
+});
