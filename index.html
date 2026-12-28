@@ -6,8 +6,11 @@
 <title>Clockworker</title>
 <style>
   body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center;
-         justify-content: center; gap: 20px; background: #17191d; color: #d7dbe0; font: 14px system-ui, sans-serif; }
-  canvas { width: min(960px, 94vw, calc((100vh - 520px) * 4 / 3)); aspect-ratio: 4 / 3;
+         gap: 20px; padding-bottom: 20px; box-sizing: border-box; background: #17191d; color: #d7dbe0; font: 14px system-ui, sans-serif; }
+  html { scroll-padding-top: calc(min(66vh, 71vw) + 24px); } /* keep a focused field clear of the clock */
+  #stage { position: sticky; top: 0; z-index: 1; align-self: stretch; display: flex; justify-content: center;
+           padding: 12px 0; background: #17191d; box-shadow: 0 6px 12px #0006; }
+  canvas { width: min(960px, 94vw, calc(66vh * 4 / 3)); aspect-ratio: 4 / 3;
            image-rendering: pixelated; touch-action: none; user-select: none; -webkit-user-select: none; border: 10px solid #08090b; border-radius: 6px; box-sizing: border-box; }
   form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }
   button, input, select { font: inherit; color: inherit; background: #262a31; border: 1px solid #444b56;
@@ -16,11 +19,14 @@
   form { max-width: 94vw; }
   #credit { margin: 0; font-size: 12px; opacity: .7; }
   a { color: inherit; }
-  #sound { margin: 0; color: #ffc72e; }
+  #sound { position: absolute; bottom: 26px; margin: 0; padding: 4px 10px; border-radius: 5px; background: #08090b; color: #ffc72e; }
 </style>
 </head>
 <body>
+<div id="stage">
 <canvas id="screen" width="320" height="240" role="img" aria-label="Uhr, deren Ziffern von winzigen Bauarbeitern umgebaut werden"></canvas>
+<p id="sound" hidden>Klicke irgendwo auf die Seite, um den Weckton zu erlauben.</p>
+</div>
 <form id="controls">
   <button type="button" id="next">Zum nächsten Umbau</button>
   <label>Uhrzeit stellen <input type="time" id="time"></label>
@@ -85,7 +91,6 @@
   <span id="place"></span>
 </form>
 <p id="credit">Wetterdaten: <a href="https://open-meteo.com/">Open-Meteo.com</a></p>
-<p id="sound" hidden>Klicke irgendwo auf die Seite, um den Weckton zu erlauben.</p>
 <script src="src/logic.js"></script>
 <script src="src/render.js"></script>
 <script>
