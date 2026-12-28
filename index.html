@@ -12,6 +12,11 @@
            padding: 12px 0; background: #17191d; box-shadow: 0 6px 12px #0006; }
   canvas { width: min(960px, 94vw, calc(66vh * 4 / 3)); aspect-ratio: 4 / 3;
            image-rendering: pixelated; touch-action: none; user-select: none; -webkit-user-select: none; border: 10px solid #08090b; border-radius: 6px; box-sizing: border-box; }
+  #stage.real canvas { width: calc(var(--mm) * 57.6 + 20px); height: calc(var(--mm) * 43.2 + 20px); }
+  #card { box-sizing: border-box; height: 34px; border: 2px solid #ffc72e; border-width: 0 2px 2px; border-radius: 0 0 6px 6px; }
+  #fit { flex-direction: column; }
+  #fit[hidden] { display: none; }
+  #fit input { width: min(94vw, 480px); padding: 0; }
   form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; }
   button, input, select { font: inherit; color: inherit; background: #262a31; border: 1px solid #444b56;
                           border-radius: 5px; padding: 7px 11px; color-scheme: dark; }
@@ -34,6 +39,12 @@
   <label>Tempo
     <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
   </label>
+  <button type="button" id="real">Originalgröße</button>
+</form>
+<form id="fit" hidden>
+  <label for="scale">Bankkarte mit der <span id="side"></span> an die gelbe Klammer halten und schieben, bis beide gleich breit sind:</label>
+  <div id="card"></div>
+  <input type="range" id="scale" min="2" max="9" step="0.01">
 </form>
 <form id="alarm">
   <label><input type="checkbox" id="alarmOn"> Wecker</label>
@@ -112,6 +123,39 @@
     const n = new Date();
     return { seconds: n.getHours() * 3600 + n.getMinutes() * 60 + n.getSeconds() + n.getMilliseconds() / 1000, date: n };
   }
+
+  // Real size: the picture on the board is 57.6 x 43.2 mm. A page cannot know how large a screen is, so every
+  // screen has its own scale, in device pixels per mm to stay right when the page is zoomed.
+  let real = false, scales = {};
+  try {
+    real = localStorage.getItem('clockworker-real') === '1';
+    scales = JSON.parse(localStorage.getItem('clockworker-scales')) || {};
+  } catch { /* large, not adjusted */ }
+  const screenKey = () => `${window.screen.width}x${window.screen.height}`;
+  const cardSide = window.screen.width < 500 ? 53.98 : 85.6; // the long side of a bank card does not fit on a phone
+  $('side').textContent = cardSide < 60 ? 'kurzen Seite' : 'langen Seite';
+  let fitted = '';
+  function fitScreen() { // every frame: the window may have moved to another screen
+    const stored = Number(scales[screenKey()]);
+    const perMm = stored > 0 ? stored / devicePixelRatio
+      : screenKey() === '1728x1117' ? 5.02 * 2 / devicePixelRatio : 4.3; // MacBook Pro 16", or a usual monitor
+    if (fitted === `${real} ${perMm}`) return;
+    fitted = `${real} ${perMm}`;
+    $('stage').className = real ? 'real' : '';
+    $('stage').style.setProperty('--mm', `${perMm}px`);
+    $('card').style.width = `${perMm * cardSide}px`;
+    $('scale').value = perMm;
+    $('fit').hidden = !real;
+    $('real').textContent = real ? 'Große Ansicht' : 'Originalgröße';
+  }
+  $('real').onclick = () => {
+    real = !real;
+    try { localStorage.setItem('clockworker-real', real ? '1' : '0'); } catch { /* not saved */ }
+  };
+  $('scale').oninput = () => {
+    scales[screenKey()] = Number($('scale').value) * devicePixelRatio;
+    try { localStorage.setItem('clockworker-scales', JSON.stringify(scales)); } catch { /* not saved */ }
+  };
 
   // Alarm settings survive a reload
   let saved = {};
@@ -412,6 +456,7 @@
 
   function frame() {
     const { shown, date } = update();
+    fitScreen();
     renderClockworker(rect, world, Math.floor(shown), {
       year: date.getFullYear(), month: date.getMonth(), day: date.getDate(), weekday: date.getDay(),
     });

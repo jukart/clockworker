@@ -89,6 +89,7 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 ## Only in the browser version
 
 - Buttons to skip to the next change, set the time, change the clock speed, try the alarm and the wake-up, play each surprise, gag and special day, and try each kind of weather.
+- **Real size (Originalgröße):** shows the picture as large as on the board, 57.6 × 43.2 mm. A bank card held against the screen adjusts it, for each screen separately.
 
 ## Only on the board (ESP32-2432S028R)
 
