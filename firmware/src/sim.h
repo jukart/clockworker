@@ -79,7 +79,7 @@ struct Alarm {
 
 // Surprises: rare scenes for the quiet part of a minute. They never touch the digits.
 enum class SceneKind : uint8_t { None, Break, Cat, Night, Ufo,       // played in this order, over and over
-                                 Drop, Doze, Dance, Rain,              // small gags, more often, also in turn
+                                 Drop, Doze, Dance, Rain, Pigeon,      // small gags, more often, also in turn
                                  Beer, Cake,                           // on certain days, on the hour
                                  Clean };                              // when a digit is dirty
 enum class ScenePhase : uint8_t {
@@ -90,6 +90,7 @@ enum class ScenePhase : uint8_t {
   Carry, Fall, Ouch, Pick, Enter, Ladder, Climb, Nap, Caught, Jump, Gather, Dance, Cloud, Rain, Clear,  // gags
   Bring, Toast, Treat,  // beer or cake
   Come, Set, Scrub, Pack,  // cleaning
+  Glide, Sit, Splat, Shoo, Flit,  // pigeon
 };
 
 struct Birthday {
@@ -113,6 +114,9 @@ struct Surprises {
   SceneKind wanted = SceneKind::None;  // to play next, instead of waiting
   int cleanliness = 2;                 // 0 low, 1 normal, 2 high, 3 spotless: the higher, the less dirt until somebody cleans
   uint8_t dirt[4][7] = {};             // 0-3 for every piece
+  uint8_t marks[4] = {};               // on the top of a digit: 0, PAWS or SPLAT; part of its dirt
+  bool dusty = false;                  // the next piece put on raises dust
+  struct { double timer = -1; int x = 0, y = 0, target = 0; } dust;  // drifting; timer < 0 = none
 };
 
 struct Scene {

@@ -112,6 +112,14 @@
   const DISCO = [C.alert, C.check, PAL.V, C.ladder, PAL.S];
   const RAYS = [[32, 0], [30, 12], [23, 23], [12, 30], [0, 32], [-12, 30], [-23, 23], [-30, 12],
                 [-32, 0], [-30, -12], [-23, -23], [-12, -30], [0, -32], [12, -30], [23, -23], [30, -12]];
+  const PIGEON = { // 12x8, facing right
+    sit: ['.......GGG..', '.......GKGO.', '.......BGG..', '...GGGGBGG..', '.GGGBBBGGG..', 'GGGGGGGGG...', '...GGGGG....', '....O..O....'],
+    fly: [
+      ['...BB.......', '...GBB......', '....GGB.GGG.', 'GG..GGGGGKGO', '.GGGGGGGBGG.', '...GGGGGG...', '............', '............'],
+      ['............', '............', '........GGG.', 'GG.GGGGGGKGO', '.GGGGGGGBGG.', '...GGBGGG...', '....BBG.....', '....BB......'],
+    ],
+  };
+  const PAW = ['N.N.', 'NNN.', '.N..'];
   const SOOT = { ...PAL, Y: PAL.K, O: PAL.N, V: PAL.K, W: PAL.N, B: PAL.K, N: PAL.K }; // scorched helmet and clothes
   const RAINCOAT = { ...PAL, V: PAL.Y, W: PAL.Y };
   const WEATHER_ICONS = { // 9x8
@@ -178,6 +186,29 @@
         const color = i % 4 === 1 ? PAL.O : PAL.N;
         if (vertical) rect(cx + across, cy + along, 2, long, color); else rect(cx + along, cy + across, long, 2, color);
       }
+    }
+
+    function mark(cx, cy, kind) { // on the top of a digit
+      if (kind === 1) for (let i = 0; i < 4; i++) sprite(PAW, cx - 15 + i * 8, cy - 4 + i % 2 * 4, false);
+      if (kind !== 3) return;
+      rect(cx - 5, cy - 5, 10, 3, PAL.G); rect(cx - 3, cy - 6, 6, 1, PAL.R); rect(cx - 4, cy - 2, 2, 5, PAL.G); // with drips
+      rect(cx, cy - 2, 2, 8, PAL.G); rect(cx + 3, cy - 2, 1, 3, PAL.G); rect(cx - 2, cy - 4, 3, 1, PAL.N);
+    }
+
+    function dust() { // from the new piece to where it settles
+      const s = world.surprises.dust, d = Math.floor(s.target / 7), g = L.SEGMENTS[s.target % 7];
+      const dx = L.DIGIT_X[d] + g.cx - s.x, dy = L.DIGIT_Y + g.cy - s.y;
+      for (let i = 0; i < 24; i++) {
+        const p = Math.min(1, Math.max(0, s.timer / 2 - i * 0.012)), wide = 1 + 4 * p * (1 - p);
+        const x = s.x + dx * p + (i * i * 5 % 17 - 8) * wide, y = s.y + dy * p - 60 * p * (1 - p) + (i * 7 % 13 - 6) * wide;
+        rect(Math.round(x), Math.round(y), 2 + i % 2, 2 + i % 2, [PAL.G, PAL.O, PAL.N][i % 3]);
+      }
+    }
+
+    function pigeon() {
+      const s = scene, x = Math.round(s.x), y = Math.round(s.y), flying = s.phase === 'glide' || s.phase === 'flit';
+      sprite(flying ? PIGEON.fly[Math.floor(s.timer * 9) % 2] : PIGEON.sit, x - 6, y - 8, s.dir < 0);
+      if (s.phase === 'sit' && s.timer > 0.5) text5x7('GURR', x - 11, y - 18, C.small);
     }
 
     function cleaning(w, x, y, top) { // bucket, sponge on a pole, foam
@@ -596,6 +627,11 @@
         }
         if (rest && !ringing && !checking && !w.moving && world.crews.some(c => c) && world.tick % 240 < 90)
           text5x7('PST!', flip ? x - 2 : x - 20, top - 11, C.small);
+        if (scene && scene.phase === 'shoo' && scene.timer > 0) { // shakes his fist
+          const fist = Math.floor(scene.timer * 8) % 2 * 3, at = flip ? x - 8 : x + 6;
+          rect(at, top - 1 + fist, 2, 8 - fist, PAL.V); rect(at - 1, top - 4 + fist, 4, 3, PAL.S);
+          text5x7('HE!', x - 8, top - 14, C.alert);
+        }
         if (checking) { // tick mark over his head
           rect(cx + 1 + Math.floor(w.check * 8) % 3, cy + 2, 1, 2, PAL.K); // pen
           [4, 5, 6, 5, 4, 3, 2, 1, 0].forEach((dy, i) => rect(x - 4 + i, top - 11 + dy, 1, 3, C.check));
@@ -707,7 +743,11 @@
         const hit = world.workers.some(w => w.role === 'banger' && w.digit === d && w.hop > 7) ? -1 : 0;
         const shake = busy ? Math.floor(by.timer * 14) % 2 : 0;
         bar(L.DIGIT_X[d] + g.cx + shake, L.DIGIT_Y + g.cy + hit, g.vertical);
-        if (world.surprises) grime(L.DIGIT_X[d] + g.cx + shake, L.DIGIT_Y + g.cy + hit, g.vertical, world.surprises.dirt[d * 7 + s], d * 7 + s);
+        if (world.surprises) {
+          const kind = s ? 0 : world.surprises.marks[d];
+          grime(L.DIGIT_X[d] + g.cx + shake, L.DIGIT_Y + g.cy + hit, g.vertical, Math.max(0, world.surprises.dirt[d * 7 + s] - kind), d * 7 + s);
+          mark(L.DIGIT_X[d] + g.cx + shake, L.DIGIT_Y + g.cy + hit, kind);
+        }
         const open = !g.vertical || ((s === 1 || s === 5) && !(world.masks[d] & 1)); // nothing above it
         if (sky === 'snow' && !busy && open) snowOn(L.DIGIT_X[d] + g.cx, L.DIGIT_Y + g.cy + hit - (g.vertical ? 23 : 5), g.vertical);
       }
@@ -724,6 +764,8 @@
     if (onBreak) lunch();
     if (strike >= 0 && strike < 0.35) lightning(Math.round(scene.helper.x), L.FLOOR_Y - 34);
     if (scene && scene.name === 'cat') cat();
+    if (scene && scene.name === 'pigeon') pigeon();
+    if (world.surprises && world.surprises.dust) dust();
     if (scene && scene.name === 'ufo') saucer();
     if (scene && scene.phase === 'pack') gleam();
     if (pixels) { darken(); rect = show; }

@@ -195,6 +195,7 @@
         w.timer += dt;
         if (w.timer < WORK_TIME) break;
         world.masks[crew.digit] ^= 1 << job.seg;
+        if (job.add) raiseDust(world, crew.digit, job.seg);
         w.holding = !job.add;
         w.timer = 0;
         w.phase = 'down';
@@ -248,7 +249,7 @@
     w.timer += dt;
     if (w.timer < WORK_TIME) return;
     world.masks[crew.digit] ^= 1 << job.seg;
-    if (!job.add) w.load++;
+    if (job.add) raiseDust(world, crew.digit, job.seg); else w.load++;
     w.phase = 'lower';
     if (++crew.craneJob < crew.craneJobs.length) return;
     w.phase = 'hoist';
@@ -456,11 +457,13 @@
   const BREAK = { stand: 84, walk: 4, call: 1.2, lower: 4, eat: 12, warn: 1.6, raise: 2.4 }; // px, then s
   const BEAM_Y = 207, BEAM_TOP = -20;               // where the beam hangs, and out of sight
   const SCENES = ['break', 'cat', 'night', 'ufo'];  // in this order, over and over
-  const GAGS = ['drop', 'doze', 'dance', 'rain'];   // small ones, more often, also in turn
+  const GAGS = ['drop', 'doze', 'dance', 'rain', 'pigeon']; // small ones, more often, also in turn
   const TREATS = ['beer', 'cake'];                  // on certain days, on the hour
   const DIRTY = [9, 6, 3, 2], MAX_DIRT = 3, WIPE_TIME = 1.1, ADMIRE = 2; // a digit gets cleaned from this on, by surprises.cleanliness; per piece; s
   const WIPES = [0, 5, 1, 6, 4, 2, 3];              // from top to bottom
-  const GAG_ROOM = { clean: 22, beer: 17, cake: 17, drop: 8, doze: 19, dance: 14, rain: 14 }; // s
+  const GAG_ROOM = { pigeon: 16, clean: 22, beer: 17, cake: 17, drop: 8, doze: 19, dance: 14, rain: 14 }; // s
+  const DUST_TIME = 2.6, PAWS = 1, SPLAT = 3;       // s; how dirty the cat and the pigeon leave the top of a digit
+  const PIGEON = { fly: 1.8, sit: 2.4, splat: 1, shoo: 1.4, flit: 1.4, high: 50 }; // s; px
   const COLON_TOP = DIGIT_Y + SEGMENTS[2].cy - 5;   // the lower dot makes a good seat
   const OUCH = 2.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, BRING = 3, TOAST = 4, TREAT = 8; // s
   const NIGHT = { flicker: 1.2, search: 3, kick: 3.3, relight: 2.2, room: 14 }; // s
@@ -494,7 +497,9 @@
   function createSurprises(seed) {
     const s = { seed: seed % 65536, wait: 0, last: '', gagWait: 0, lastGag: '', treat: '', birthday: false, names: '', wanted: '',
                 cleanliness: 2, // 0 low, 1 normal, 2 high, 3 spotless: the higher, the less dirt until somebody cleans
-                dirt: new Array(28).fill(0) }; // 0-3 for every piece, digit * 7 + segment
+                dirt: new Array(28).fill(0), // 0-3 for every piece, digit * 7 + segment
+                marks: [0, 0, 0, 0],         // on the top of a digit: 0, PAWS or SPLAT; part of its dirt
+                dusty: false, dust: null };  // the next piece put on raises dust; { timer, x, y, target } while it drifts
     s.wait = pause(s);
     s.last = SCENES[Math.floor(random(s) * SCENES.length)];
     s.gagWait = gagPause(s);
@@ -520,7 +525,7 @@
   function canPlay(world, name) {
     if (world.scene || ringing(world) || waking(world)) return false;
     if (world.workers.length > 1 || world.workers[0].check > 0 || world.crews.some(c => c)) return false;
-    if (name === 'cat' && !catBeds(world).length) return false;
+    if ((name === 'cat' || name === 'pigeon') && !catBeds(world).length) return false;
     const minutes = Math.floor(world.tick / MINUTE), ticksLeft = MINUTE - world.tick % MINUTE;
     const { ticks } = biggestJob(digitsOf(minutes), digitsOf((minutes + 1) % 1440));
     return ticksLeft >= ticks + (EARLY + sceneRoom(name)) * TICKS;
@@ -536,11 +541,28 @@
   // --- Dirt: pieces that stay on the wall for long get dirty; one that is swapped is clean. ---
   function stepDirt(world, rest) {
     const s = world.surprises;
+    if (s.dust && (s.dust.timer += DT) >= DUST_TIME) { soil(world, s.dust.target, 1); s.dust = null; }
     if (world.tick % TICKS) return;
-    for (let i = 0; i < 28; i++) if (!(world.masks[Math.floor(i / 7)] >> i % 7 & 1)) s.dirt[i] = 0;
-    if (rest || world.tick % (2 * MINUTE)) return;
-    const i = Math.floor(random(s) * 28);
-    if (world.masks[Math.floor(i / 7)] >> i % 7 & 1) s.dirt[i] = Math.min(MAX_DIRT, s.dirt[i] + 1);
+    for (let i = 0; i < 28; i++) if (!(world.masks[Math.floor(i / 7)] >> i % 7 & 1)) wipe(s, i);
+    if (!rest && world.tick % (2 * MINUTE) === 0) s.dusty = true;
+  }
+  function wipe(s, i) {
+    s.dirt[i] = 0;
+    if (i % 7 === 0) s.marks[i / 7] = 0;
+  }
+  function soil(world, i, amount) {
+    const s = world.surprises;
+    if (world.masks[Math.floor(i / 7)] >> i % 7 & 1) s.dirt[i] = Math.min(MAX_DIRT, s.dirt[i] + amount);
+  }
+  function soilTop(world, digit, mark) { // paw prints or worse
+    soil(world, digit * 7, mark);
+    world.surprises.marks[digit] = Math.max(world.surprises.marks[digit], mark);
+  }
+  function raiseDust(world, digit, seg) { // it drifts to any other place on the wall
+    const s = world.surprises;
+    if (!s || !s.dusty || s.dust) return;
+    s.dusty = false;
+    s.dust = { timer: 0, x: DIGIT_X[digit] + SEGMENTS[seg].cx, y: DIGIT_Y + SEGMENTS[seg].cy, target: Math.floor(random(s) * 28) };
   }
   function dirtiest(world) { // { digit, sum }
     const best = { digit: 1, sum: 0 };
@@ -559,9 +581,16 @@
   function startGag(world, name) {
     const side = random(world.surprises) < 0.5 ? -1 : 1;
     const s = world.scene = { name, side, phase: '', timer: 0, helper: null, fromX: 0, fromY: 0 };
-    if (name === 'clean') {
+    if (name === 'pigeon') {
+      const beds = catBeds(world);
+      s.digit = beds[Math.floor(random(world.surprises) * beds.length)];
+      s.phase = 'glide';
+      s.x = side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN;
+      s.y = PIGEON.high;
+      s.dir = -side;
+    } else if (name === 'clean') {
       const { digit, sum } = dirtiest(world), dirt = world.surprises.dirt;
-      if (sum < 6) for (let k = 0; k < 7; k++) // asked for: then there has to be something to do
+      if (!sum) for (let k = 0; k < 7; k++) // asked for: then there has to be something to do
         if (world.masks[digit] >> k & 1) dirt[digit * 7 + k] = Math.max(dirt[digit * 7 + k], 1 + k % 3);
       s.digit = digit;
       s.side = digit < 2 ? -1 : 1;
@@ -602,6 +631,43 @@
       if (w.role !== 'banger') w.hop = 0;
     }
     world.scene = null;
+  }
+
+  // A pigeon lands on a digit, leaves something behind and is chased away by the foreman.
+  const pigeonStand = s => DIGIT_X[s.digit] + 27 - s.side * 24;
+  function stepPigeon(world, busy, dt) {
+    const s = world.scene, perch = DIGIT_Y + SEGMENTS[0].cy - 5, centre = DIGIT_X[s.digit] + 27;
+    const go = phase => { s.phase = phase; s.timer = 0; };
+    const flit = () => { s.fromX = s.x; s.fromY = s.y; s.dir = -s.side; go('flit'); };
+    s.timer += dt;
+    if (busy && s.phase !== 'flit') flit();
+    switch (s.phase) {
+      case 'glide': {
+        const p = Math.min(1, s.timer / PIGEON.fly), from = s.side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN;
+        s.x = from + (centre - from) * p;
+        s.y = PIGEON.high + (perch - PIGEON.high) * p * p;
+        if (p === 1) go('sit');
+        break;
+      }
+      case 'sit':
+        s.dir = Math.floor(s.timer / 0.8) % 2 ? s.side : -s.side;
+        if (s.timer < PIGEON.sit) break;
+        soilTop(world, s.digit, SPLAT);
+        go('splat');
+        break;
+      case 'splat': if (s.timer >= PIGEON.splat) go('shoo'); break;
+      case 'shoo':
+        if (world.workers[0].x !== pigeonStand(s)) s.timer = 0;
+        else if (s.timer >= PIGEON.shoo) flit();
+        break;
+      case 'flit': {
+        const p = Math.min(1, s.timer / PIGEON.flit), to = s.side < 0 ? SCREEN_W + OFFSCREEN : -OFFSCREEN;
+        s.x = s.fromX + (to - s.fromX) * p;
+        s.y = s.fromY - 50 * p;
+        if (p === 1) world.scene = null;
+        break;
+      }
+    }
   }
 
   function stepGag(world, busy, dt) {
@@ -667,7 +733,7 @@
         w.dir = SEGMENTS[s.spot].cx < 27 ? -1 : 1;
         w.timer += dt;
         if (w.timer < WIPE_TIME) break;
-        world.surprises.dirt[s.digit * 7 + s.spot] = 0;
+        wipe(world.surprises, s.digit * 7 + s.spot);
         w.timer = 0;
         w.phase = 'down';
         s.spot = nextWipe(world, s.digit);
@@ -845,6 +911,7 @@
         s.y = s.fromY + (s.toY - s.fromY) * p - (s.phase === 'up' ? 56 : 72) * p * (1 - p);
         if (p < 1) break;
         s.x = s.toX; s.y = s.toY;
+        if (s.phase === 'up' && nextPerch(world, s.digit, s.y) === s.y) soilTop(world, s.digit, PAWS); // it has been through the mud
         go(s.phase === 'up' ? 'perch' : s.phase === 'down' ? 'follow' : 'sulk');
         break;
       }
@@ -1046,6 +1113,12 @@
       w.target = w.x;
       return;
     }
+    if (scene && (scene.phase === 'splat' || scene.phase === 'shoo')) { // shoo!
+      if (walkTo(w, pigeonStand(scene), dt * 1.3)) { w.dir = scene.side; w.lookUp = true; }
+      w.timer = 1;
+      w.target = w.x;
+      return;
+    }
     if (scene && TREATS.includes(scene.name)) {
       if (walkTo(w, 94, dt * 1.6)) w.dir = 1;
       w.timer = 1;
@@ -1125,6 +1198,7 @@
       case 'cat': stepCat(world, dt); break;
       case 'night': stepNight(world, busy, dt); break;
       case 'ufo': stepUfo(world, busy, job, ticksLeft, dt); break;
+      case 'pigeon': stepPigeon(world, busy, dt); break;
       case 'clean': case 'beer': case 'cake': case 'drop': case 'doze': case 'dance': case 'rain': stepGag(world, busy, dt); break;
     }
     world.workers = world.workers.filter(w =>

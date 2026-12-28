@@ -39,6 +39,10 @@ const char* const CAT_WALK[2][8] = {
     {"T...........C.C.", "C..........CCCC.", "C..........CKCCW", ".CCTCCTCCTCCCWW.", "..CCCCCCCCCCCW..", "..CCCCCCCCCCC...", "...CC......CC...", "...CC......CC..."}};
 const char* const CAT_LEAP[] = {"............C.C.", "...........CCCC.", "T..........CKCCW", ".CCTCCTCCTCCCWW.", "..CCCCCCCCCCCW..", ".CCCCCCCCCCCCCC.", "CC...........CCC", "C..............."};
 const char* const CAT_SIT[] = {".......C.C......", ".......CCCC.....", ".......CKCCW....", ".......CCWW.....", ".....CTCCW......", "....CTCCWW......", "....CCCCCW......", "TCCCCCCCCWW....."};
+const char* const PIGEON_SIT[] = {".......GGG..", ".......GKGO.", ".......BGG..", "...GGGGBGG..", ".GGGBBBGGG..", "GGGGGGGGG...", "...GGGGG....", "....O..O...."};
+const char* const PIGEON_FLY[2][8] = {{"...BB.......", "...GBB......", "....GGB.GGG.", "GG..GGGGGKGO", ".GGGGGGGBGG.", "...GGGGGG...", "............", "............"},
+                                      {"............", "............", "........GGG.", "GG.GGGGGGKGO", ".GGGGGGGBGG.", "...GGBGGG...", "....BBG.....", "....BB......"}};
+const char* const PAW[] = {"N.N.", "NNN.", ".N.."};
 const char* const CAT_SLEEP[] = {"................", "................", "................", "................", "....CTCCTCC.....", "..CTCCTCCTCC.C.C", ".CCCCCCCCCCCCKKC", ".TCTCCCCCCCCCCWW"};
 // 5px wide: sandwich, pretzel, beer, apple
 const char* const SNACKS[4][4] = {{"NNNNN", "WVWVW", "NNNNN", "....."}, {"OO.OO", "O.O.O", ".OOO.", "....."},
@@ -124,6 +128,7 @@ uint8_t spriteColor(char c, Look look) {
     case 'V': return Vest;
     case 'W': return Lit;
     case 'B': return Trousers;
+    case 'G': return Grey;
     default: return Brown;
   }
 }
@@ -421,6 +426,37 @@ void grime(int cx, int cy, bool vertical, int level, int seed) {  // specks and 
     if (vertical) rect(cx + across, cy + along, 2, length, color);
     else rect(cx + along, cy + across, length, 2, color);
   }
+}
+
+void mark(int cx, int cy, int kind) {  // on the top of a digit
+  if (kind == 1)
+    for (int i = 0; i < 4; i++) sprite(PAW, 3, cx - 15 + i * 8, cy - 4 + i % 2 * 4, false);
+  if (kind != 3) return;
+  rect(cx - 5, cy - 5, 10, 3, Grey);  // with drips
+  rect(cx - 3, cy - 6, 6, 1, Pale);
+  rect(cx - 4, cy - 2, 2, 5, Grey);
+  rect(cx, cy - 2, 2, 8, Grey);
+  rect(cx + 3, cy - 2, 1, 3, Grey);
+  rect(cx - 2, cy - 4, 3, 1, Brown);
+}
+
+void dust(const Surprises& surprises) {  // from the new piece to where it settles
+  const auto& s = surprises.dust;
+  const Segment& g = SEGMENTS[s.target % 7];
+  const int dx = DIGIT_X[s.target / 7] + g.cx - s.x, dy = DIGIT_Y + g.cy - s.y;
+  for (int i = 0; i < 24; i++) {
+    const double p = std::min(1.0, std::max(0.0, s.timer / 2 - i * 0.012)), wide = 1 + 4 * p * (1 - p);
+    const double x = s.x + dx * p + (i * i * 5 % 17 - 8) * wide, y = s.y + dy * p - 60 * p * (1 - p) + (i * 7 % 13 - 6) * wide;
+    const uint8_t colors[3] = {Grey, Orange, Brown};
+    rect(roundOf(x), roundOf(y), 2 + i % 2, 2 + i % 2, colors[i % 3]);
+  }
+}
+
+void pigeon(const Scene& s) {
+  const int x = roundOf(s.x), y = roundOf(s.y);
+  const bool flying = s.phase == ScenePhase::Glide || s.phase == ScenePhase::Flit;
+  sprite(flying ? PIGEON_FLY[static_cast<int>(s.timer * 9) % 2] : PIGEON_SIT, 8, x - 6, y - 8, s.dir < 0);
+  if (s.phase == ScenePhase::Sit && s.timer > 0.5) text("GURR", x - 11, y - 18, Pale);
 }
 
 void cleaning(const World& world, const Worker& w, int x, int y, int top) {  // bucket, sponge on a pole, foam
@@ -728,6 +764,12 @@ void worker(const World& world, const Worker& w) {
     bool working = false;
     for (const Crew& c : world.crews) working |= c.active;
     if (rest && !ringing && !checking && !w.moving && working && world.tick % 240 < 90) text("PST!", flip ? x - 2 : x - 20, top - 11, Pale);
+    if (scene.phase == ScenePhase::Shoo && scene.timer > 0) {  // shakes his fist
+      const int fist = static_cast<int>(scene.timer * 8) % 2 * 3, at = flip ? x - 8 : x + 6;
+      rect(at, top - 1 + fist, 2, 8 - fist, Vest);
+      rect(at - 1, top - 4 + fist, 4, 3, Skin);
+      text("HE!", x - 8, top - 14, Yellow);
+    }
     if (checking) {  // tick mark over his head
       rect(cx + 1 + static_cast<int>(w.check * 8) % 3, cy + 2, 1, 2, Black);
       const int dy[9] = {4, 5, 6, 5, 4, 3, 2, 1, 0};
@@ -923,8 +965,11 @@ void drawClock(const World& world, int seconds, const Date& date) {
       const int shake = moving ? static_cast<int>(by->timer * 14) % 2 : 0;
       bar(DIGIT_X[d] + SEGMENTS[s].cx + shake, DIGIT_Y + SEGMENTS[s].cy + hit, SEGMENTS[s].vertical);
       const bool vertical = SEGMENTS[s].vertical;
-      if (world.surprises)
-        grime(DIGIT_X[d] + SEGMENTS[s].cx + shake, DIGIT_Y + SEGMENTS[s].cy + hit, vertical, world.surprises->dirt[d][s], d * 7 + s);
+      if (world.surprises) {
+        const int kind = s ? 0 : world.surprises->marks[d], x = DIGIT_X[d] + SEGMENTS[s].cx + shake, y = DIGIT_Y + SEGMENTS[s].cy + hit;
+        grime(x, y, vertical, std::max(0, world.surprises->dirt[d][s] - kind), d * 7 + s);
+        mark(x, y, kind);
+      }
       const bool open = !vertical || ((s == 1 || s == 5) && !(world.masks[d] & 1));  // nothing above it
       if (sky == WeatherKind::Snow && !moving && open)
         snowOn(DIGIT_X[d] + SEGMENTS[s].cx, DIGIT_Y + SEGMENTS[s].cy + hit - (vertical ? 23 : 5), vertical);
@@ -943,6 +988,8 @@ void drawClock(const World& world, int seconds, const Date& date) {
   if (onBreak) lunch(world);
   if (strike >= 0 && strike < 0.35) lightning(roundOf(scene.helper->x), FLOOR_Y - 34);
   if (world.scene.kind == SceneKind::Cat) cat(world.scene);
+  if (world.scene.kind == SceneKind::Pigeon) pigeon(world.scene);
+  if (world.surprises && world.surprises->dust.timer >= 0) dust(*world.surprises);
   if (world.scene.kind == SceneKind::Ufo) saucer(world);
   if (world.scene.phase == ScenePhase::Pack) gleam(world);
   const int level = lightLevel(world.scene);

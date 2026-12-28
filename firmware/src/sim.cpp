@@ -155,6 +155,16 @@ void nextJob(Crew& crew) {
 }
 
 // Rides down on the crane hook, does the upper half and is pulled up again.
+void raiseDust(World& world, int digit, int seg) {  // it drifts to any other place on the wall
+  Surprises* s = world.surprises;
+  if (!s || !s->dusty || s->dust.timer >= 0) return;
+  s->dusty = false;
+  s->dust.timer = 0;
+  s->dust.x = DIGIT_X[digit] + SEGMENTS[seg].cx;
+  s->dust.y = DIGIT_Y + SEGMENTS[seg].cy;
+  s->dust.target = static_cast<int>(random01(s->seed) * 28);
+}
+
 void stepRigger(World& world, Crew& crew, double dt) {
   Worker& w = *crew.rigger;
   if (crew.craneDelay > 0) {
@@ -176,7 +186,8 @@ void stepRigger(World& world, Crew& crew, double dt) {
   w.timer += dt;
   if (w.timer < WORK_TIME) return;
   world.masks[crew.digit] ^= 1 << job.seg;
-  if (!job.add) w.load++;
+  if (job.add) raiseDust(world, crew.digit, job.seg);
+  else w.load++;
   w.phase = Phase::Lower;
   if (++crew.craneJob < crew.craneJobCount) return;
   w.phase = Phase::Hoist;
@@ -217,6 +228,7 @@ void stepClimber(World& world, Crew& crew, double dt) {
       w.timer += dt;
       if (w.timer < WORK_TIME) break;
       world.masks[crew.digit] ^= 1 << job.seg;
+      if (job.add) raiseDust(world, crew.digit, job.seg);
       w.holding = !job.add;
       w.timer = 0;
       w.phase = Phase::Down;
@@ -316,6 +328,7 @@ int32_t pauseTicks(Surprises& s) { return static_cast<int32_t>((1 + 2 * random01
 // Seconds of peace a scene needs before the foreman has to be back at work.
 double sceneRoom(SceneKind kind) {
   if (kind == SceneKind::Clean) return 22;
+  if (kind == SceneKind::Pigeon) return 16;
   if (isTreat(kind)) return 17;
   if (isGag(kind)) return kind == SceneKind::Drop ? 8 : kind == SceneKind::Doze ? 19 : 14;
   return kind == SceneKind::Cat     ? CAT_ROOM
@@ -339,7 +352,7 @@ bool canPlay(const World& world, SceneKind kind, int longest, int ticksLeft) {
   for (const Crew& c : world.crews)
     if (c.active) return false;
   int beds[4];
-  if (kind == SceneKind::Cat && !catBeds(world, beds)) return false;
+  if ((kind == SceneKind::Cat || kind == SceneKind::Pigeon) && !catBeds(world, beds)) return false;
   return ticksLeft >= longest + (EARLY + sceneRoom(kind)) * TICKS;
 }
 
@@ -352,17 +365,36 @@ Worker* addHelper(World& world, Role role, int side, double target) {
 // --- Dirt: pieces that stay on the wall for long get dirty; one that is swapped is clean. ---
 constexpr int DIRTY[4] = {9, 6, 3, 2};  // a digit gets cleaned from this on, by Surprises::cleanliness
 constexpr int MAX_DIRT = 3;             // per piece
+constexpr double DUST_TIME = 2.6;       // s
+constexpr uint8_t PAWS = 1, SPLAT = 3;  // how dirty the cat and the pigeon leave the top of a digit
+constexpr double PIGEON_HIGH = 50;      // px
 constexpr double WIPE_TIME = 1.1, ADMIRE = 2;  // s
+
+void wipe(Surprises& s, int digit, int seg) {
+  s.dirt[digit][seg] = 0;
+  if (seg == 0) s.marks[digit] = 0;
+}
+
+void soil(World& world, int digit, int seg, int amount) {
+  uint8_t& dirt = world.surprises->dirt[digit][seg];
+  if (world.masks[digit] >> seg & 1) dirt = std::min(MAX_DIRT, dirt + amount);
+}
+
+void soilTop(World& world, int digit, uint8_t mark) {  // paw prints or worse
+  soil(world, digit, 0, mark);
+  world.surprises->marks[digit] = std::max(world.surprises->marks[digit], mark);
+}
 
 void stepDirt(World& world, bool rest) {
   Surprises& s = *world.surprises;
+  if (s.dust.timer >= 0 && (s.dust.timer += DT) >= DUST_TIME) {
+    soil(world, s.dust.target / 7, s.dust.target % 7, 1);
+    s.dust.timer = -1;
+  }
   if (world.tick % TICKS) return;
   for (int i = 0; i < 28; i++)
-    if (!(world.masks[i / 7] >> i % 7 & 1)) s.dirt[i / 7][i % 7] = 0;
-  if (rest || world.tick % (2 * MINUTE)) return;
-  const int i = static_cast<int>(random01(s.seed) * 28);
-  uint8_t& dirt = s.dirt[i / 7][i % 7];
-  if (world.masks[i / 7] >> i % 7 & 1 && dirt < MAX_DIRT) dirt++;
+    if (!(world.masks[i / 7] >> i % 7 & 1)) wipe(s, i / 7, i % 7);
+  if (!rest && world.tick % (2 * MINUTE) == 0) s.dusty = true;
 }
 
 int dirtiest(const World& world, int& digit) {  // returns how dirty it is
@@ -387,8 +419,16 @@ int nextWipe(const World& world, int digit) {  // segment, or -1 if all are clea
 void startGag(World& world) {
   Scene& s = world.scene;
   s.side = random01(world.surprises->seed) < 0.5 ? -1 : 1;
-  if (s.kind == SceneKind::Clean) {
-    const bool enough = dirtiest(world, s.digit) >= 6;
+  if (s.kind == SceneKind::Pigeon) {
+    int beds[4];
+    const int n = catBeds(world, beds);
+    s.digit = beds[static_cast<int>(random01(world.surprises->seed) * n)];
+    s.phase = ScenePhase::Glide;
+    s.x = edgeOf(s.side);
+    s.y = PIGEON_HIGH;
+    s.dir = -s.side;
+  } else if (s.kind == SceneKind::Clean) {
+    const bool enough = dirtiest(world, s.digit) > 0;
     uint8_t* dirt = world.surprises->dirt[s.digit];
     for (int k = 0; k < 7 && !enough; k++)  // asked for: then there has to be something to do
       if (world.masks[s.digit] >> k & 1) dirt[k] = std::max<uint8_t>(dirt[k], 1 + k % 3);
@@ -489,7 +529,7 @@ void stepSurprises(World& world, int longest, int ticksLeft) {
                          : due  ? static_cast<SceneKind>(static_cast<int>(s.last) % 4 + 1)
                          : s.gagWait > 0 ? SceneKind::Clean  // comes last: only when nothing else is due
                          : rest ? SceneKind::Doze
-                                : static_cast<SceneKind>(static_cast<int>(s.lastGag) % 4 + 5);
+                                : static_cast<SceneKind>((static_cast<int>(s.lastGag) - 4) % 5 + 5);
   if (!canPlay(world, kind, longest, ticksLeft)) return;
   startScene(world, kind);
   s.wanted = SceneKind::None;
@@ -525,6 +565,51 @@ void endGag(World& world) {
 double jumpHeight(double beats, double height) {
   const double p = std::fmod(beats, 1);
   return height * 4 * p * (1 - p);
+}
+
+// A pigeon lands on a digit, leaves something behind and is chased away by the foreman.
+int pigeonStand(const Scene& s) { return DIGIT_X[s.digit] + 27 - s.side * 24; }
+
+void stepPigeon(World& world, bool busy, double dt) {
+  Scene& s = world.scene;
+  const int perch = DIGIT_Y + SEGMENTS[0].cy - 5, centre = DIGIT_X[s.digit] + 27;
+  const auto flit = [&] {
+    s.fromX = s.x;
+    s.fromY = s.y;
+    s.dir = -s.side;
+    setPhase(s, ScenePhase::Flit);
+  };
+  s.timer += dt;
+  if (busy && s.phase != ScenePhase::Flit) flit();
+  switch (s.phase) {
+    case ScenePhase::Glide: {
+      const double p = std::min(1.0, s.timer / 1.8), from = edgeOf(s.side);
+      s.x = from + (centre - from) * p;
+      s.y = PIGEON_HIGH + (perch - PIGEON_HIGH) * p * p;
+      if (p == 1) setPhase(s, ScenePhase::Sit);
+      break;
+    }
+    case ScenePhase::Sit:
+      s.dir = static_cast<int>(s.timer / 0.8) % 2 ? s.side : -s.side;
+      if (s.timer < 2.4) break;
+      soilTop(world, s.digit, SPLAT);
+      setPhase(s, ScenePhase::Splat);
+      break;
+    case ScenePhase::Splat:
+      if (s.timer >= 1) setPhase(s, ScenePhase::Shoo);
+      break;
+    case ScenePhase::Shoo:
+      if (world.workers.front().x != pigeonStand(s)) s.timer = 0;
+      else if (s.timer >= 1.4) flit();
+      break;
+    default: {
+      const double p = std::min(1.0, s.timer / 1.4), to = edgeOf(-s.side);
+      s.x = s.fromX + (to - s.fromX) * p;
+      s.y = s.fromY - 50 * p;
+      if (p == 1) s = Scene();
+      break;
+    }
+  }
 }
 
 void stepGag(World& world, bool busy, double dt) {
@@ -640,7 +725,7 @@ void stepGag(World& world, bool busy, double dt) {
       w.dir = SEGMENTS[s.spot].cx < 27 ? -1 : 1;
       w.timer += dt;
       if (w.timer < WIPE_TIME) break;
-      world.surprises->dirt[s.digit][s.spot] = 0;
+      wipe(*world.surprises, s.digit, s.spot);
       w.timer = 0;
       w.phase = Phase::Down;
       s.spot = nextWipe(world, s.digit);
@@ -774,6 +859,7 @@ void stepCat(World& world, double dt) {
       if (p < 1) break;
       s.x = s.toX;
       s.y = s.toY;
+      if (up && nextPerch(world, s.digit, s.y) == s.y) soilTop(world, s.digit, PAWS);  // it has been through the mud
       setPhase(s, up ? ScenePhase::Perch : s.phase == ScenePhase::Down ? ScenePhase::Follow : ScenePhase::Sulk);
       break;
     }
@@ -998,6 +1084,15 @@ void stepForeman(World& world, Worker& w, int site, const int next[4], double dt
     w.target = w.x;
     return;
   }
+  if (scene.phase == ScenePhase::Splat || scene.phase == ScenePhase::Shoo) {  // shoo!
+    if (walkTo(w, pigeonStand(scene), dt * 1.3)) {
+      w.dir = scene.side;
+      w.lookUp = true;
+    }
+    w.timer = 1;
+    w.target = w.x;
+    return;
+  }
   if (isTreat(scene.kind)) {
     if (walkTo(w, 94, dt * 1.6)) w.dir = 1;
     w.timer = 1;
@@ -1168,7 +1263,7 @@ void startSurprises(Surprises& s, uint32_t seed) {
   s.wait = pauseTicks(s);
   s.last = static_cast<SceneKind>(static_cast<int>(random01(s.seed) * 4) + 1);
   s.gagWait = gagPause(s);
-  s.lastGag = static_cast<SceneKind>(static_cast<int>(random01(s.seed) * 4) + 5);
+  s.lastGag = static_cast<SceneKind>(static_cast<int>(random01(s.seed) * 5) + 5);
 }
 
 Timer::Timer() : man() {
@@ -1268,6 +1363,7 @@ void stepWorld(World& world) {
     case SceneKind::Cat: stepCat(world, DT); break;
     case SceneKind::Night: stepNight(world, busy, DT); break;
     case SceneKind::Ufo: stepUfo(world, busy, job, ticksLeft, DT); break;
+    case SceneKind::Pigeon: stepPigeon(world, busy, DT); break;
     case SceneKind::None: break;
     default: stepGag(world, busy, DT); break;
   }

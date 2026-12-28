@@ -26,6 +26,11 @@ static void addScene(const World& w) {
   add(w.surprises->gagWait);
   add(static_cast<int>(w.surprises->treat));
   for (auto& digit : w.surprises->dirt) for (int dirt : digit) add(dirt);
+  for (int mark : w.surprises->marks) add(mark);
+  add(w.surprises->dusty);
+  const auto& dust = w.surprises->dust;
+  if (dust.timer >= 0) fixed(dust.timer); else add(-1);
+  add(dust.timer >= 0 ? dust.target : 0);
   add(static_cast<int>(s.kind));
   if (s.kind == SceneKind::None) return;
   add(static_cast<int>(s.phase));
@@ -35,6 +40,7 @@ static void addScene(const World& w) {
   if (s.kind == SceneKind::Night) return;
   if (s.kind >= SceneKind::Drop) {
     add(s.side + 1);
+    if (s.kind == SceneKind::Pigeon) { add(s.digit); add(s.dir + 1); fixed(s.x); fixed(s.y); }
     if (s.kind == SceneKind::Clean) { add(s.digit); add(s.spot + 1); }
     return;
   }
@@ -69,13 +75,13 @@ int main(int, char** argv) {
   }
   int frames = 0;
   if (!strcmp(argv[1], "surprises")) {
-    for (int i = 0; i < 55; i++) {
+    for (int i = 0; i < 60; i++) {
       World w;
       Surprises surprises;
       Alarm alarm;
       resetWorld(w, (i * 577 % 1440) * 60 + 1);
       startSurprises(surprises, i * 7919);
-      surprises.wanted = static_cast<SceneKind>(i % 11 + 1);
+      surprises.wanted = static_cast<SceneKind>(i % 12 + 1);
       surprises.cleanliness = i % 4;
       surprises.dirt[i % 28 / 7][i % 7] = 3;
       w.surprises = &surprises;

@@ -130,7 +130,7 @@ test('surprises come every few hours, take turns and never delay a change', t =>
   for (let m = 0; m < 7 * 1440; m++) {
     for (let k = 1; k <= MINUTE; k++) {
       L.step(w);
-      if (w.scene && !last && !['beer', 'clean'].includes(w.scene.name)) (['drop', 'doze', 'dance', 'rain'].includes(w.scene.name) ? gags : starts).push({ at: m, name: w.scene.name });
+      if (w.scene && !last && !['beer', 'clean'].includes(w.scene.name)) (['drop', 'doze', 'dance', 'rain', 'pigeon'].includes(w.scene.name) ? gags : starts).push({ at: m, name: w.scene.name });
       last = w.scene;
       if (w.crews.some(c => c && c.late)) assert.fail(`late crew in minute ${m}`);
     }
@@ -158,7 +158,7 @@ test('surprises come every few hours, take turns and never delay a change', t =>
 
 test('all scenes play to the end from many different minutes', t => {
   const cat = {};
-  for (let m = 0; m < 1440; m += 7) for (const name of ['break', 'cat', 'night', 'ufo', 'drop', 'doze', 'dance', 'rain', 'beer', 'cake', 'clean']) {
+  for (let m = 0; m < 1440; m += 7) for (const name of ['break', 'cat', 'night', 'ufo', 'drop', 'doze', 'dance', 'rain', 'pigeon', 'beer', 'cake', 'clean']) {
     const w = worldWithSurprises(m * 60 + 1, m);
     w.surprises.wanted = name;
     const seen = [];
@@ -166,6 +166,7 @@ test('all scenes play to the end from many different minutes', t => {
       L.step(w);
       const phase = w.scene && w.scene.phase;
       if (phase && seen.at(-1) !== phase) seen.push(phase);
+      if (seen.length && !w.scene) w.surprises.dirt.fill(0); // nobody has to clean up afterwards
       if (w.scene && w.scene.name !== 'cat' && w.scene.phase !== 'raise' && w.scene.phase !== 'away') // never interrupted by work
         assert.ok(!w.crews.some(c => c), `work during ${name} ${phase}, minute ${m}`);
     }
@@ -179,6 +180,7 @@ test('all scenes play to the end from many different minutes', t => {
     else if (name === 'doze') assert.deepEqual(seen, ['enter', 'ladder', 'climb', 'nap', 'caught', 'jump']);
     else if (name === 'dance') assert.deepEqual(seen, ['gather', 'dance']);
     else if (name === 'rain') assert.deepEqual(seen, ['cloud', 'rain', 'clear']);
+    else if (name === 'pigeon') assert.deepEqual(seen, ['glide', 'sit', 'splat', 'shoo', 'flit']);
     else if (name === 'clean') assert.deepEqual(seen, ['come', 'set', 'scrub', 'pack']);
     else if (name === 'beer' || name === 'cake') assert.deepEqual(seen, ['bring', 'toast', 'treat']);
     else if (seen.length) cat[seen.at(-2)] = (cat[seen.at(-2)] || 0) + 1;
@@ -189,7 +191,7 @@ test('all scenes play to the end from many different minutes', t => {
 
 test('the alarm ends a surprise and none starts while it rings', () => {
   for (const [name, after] of [['break', 12], ['cat', 12], ['night', 9], ['ufo', 1], ['ufo', 4], ['ufo', 12], ['ufo', 64],
-    ['drop', 1], ['drop', 3], ['doze', 2], ['doze', 4.5], ['doze', 8], ['dance', 5], ['rain', 8], ['beer', 5], ['cake', 5], ['clean', 1], ['clean', 3], ['clean', 8]]) {
+    ['drop', 1], ['drop', 3], ['doze', 2], ['doze', 4.5], ['doze', 8], ['dance', 5], ['rain', 8], ['beer', 5], ['cake', 5], ['pigeon', 1], ['pigeon', 3], ['pigeon', 6], ['clean', 1], ['clean', 3], ['clean', 8]]) {
     const w = worldWithSurprises(420 * 60 + 1);
     w.surprises.wanted = name;
     run(w, after * L.TICKS);
@@ -471,4 +473,22 @@ test('gags and surprises come before the cleaning', () => {
   assert.notEqual(first(s => { s.gagWait = 1; }), 'clean');
   assert.notEqual(first(s => { s.wait = 1; }), 'clean');
   assert.equal(first(s => { s.treat = 'cake'; }), 'cake');
+});
+
+test('all dirt has a cause: dust, the pigeon or the cat', () => {
+  const w = worldWithSurprises(8 * 3600, 5), causes = { dust: 0, pigeon: 0, cat: 0 };
+  let before = w.surprises.dirt.slice(), dust = null, scene = null;
+  for (let k = 0; k < 2 * 1440 * MINUTE; k++) {
+    L.step(w);
+    const s = w.surprises;
+    s.dirt.forEach((n, i) => {
+      if (n <= before[i]) return;
+      if (dust && dust.target === i && !s.dust) { causes.dust++; return; }
+      assert.ok(scene && ['pigeon', 'cat'].includes(scene.name) && i === scene.digit * 7, `dirt out of nowhere on ${i}`);
+      causes[scene.name]++;
+    });
+    s.marks.forEach((mark, d) => assert.ok(mark <= s.dirt[d * 7], 'mark without dirt'));
+    before = s.dirt.slice(); dust = s.dust; scene = w.scene;
+  }
+  assert.ok(causes.dust > 100 && causes.pigeon > 5 && causes.cat > 1, JSON.stringify(causes));
 });
