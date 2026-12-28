@@ -13,6 +13,8 @@ in print orientation, and `build.sh` exports them again after a change.
 | belt, pupils | black | |
 | eyes | white | |
 | pins | any | hold the head |
+| base | any, e.g. grey | optional: he slides onto its two rails; 104 x 106 mm |
+| fit_test | any | a short piece of slot and rail, to try the fit first |
 
 PLA, 0.2 mm layers, no supports.
 
@@ -25,10 +27,13 @@ Orange, yellow, skin, blue and black are enough:
 
 Every part has a single colour, so no multi-colour printer is needed.
 
-You also need: 4 screws M3 x 16 (not longer), super glue, rubber feet for the soles and, for the alarm,
+You also need: 4 screws M3 x 16 (not longer), super glue, rubber feet (under the base, or beside the slots in the soles) and, for the alarm,
 an 8 ohm speaker, 40 mm round and at most 12 mm deep, with a 1.25 mm 2-pin plug.
 
 ## Print first
+
+Print `fit_test` and slide the two pieces together. Too tight or too loose: change `slide_gap` at the top of the
+model and run `build.sh` again. Do this before the boots, they take the most plastic.
 
 Print `front` and lay the board in it: the four holes, the USB opening and the small light sensor
 opening must line up. Fit settings are at the
@@ -41,6 +46,10 @@ top of the model (`usb_y0`, `usb_y1`, `clearance`, `speaker_d`).
    Tighten gently: the screws cut their own thread.
 3. Glue the head to the **rear half only**, with the two pins, so the case can still be opened. Add hat and face.
 4. Glue on hands, badge, belt, trousers and bum. Press the body into the boots; add a drop of glue if loose.
+   Do this with the boots on the base, so that both slots line up with the rails.
+5. To put him on the base, place his heels at the front end of the rails and push him back until he stops.
+   The slots get wider inside, so he cannot be lifted off or tip over; pull him forward to take him off.
+   Two countersunk 3.6 mm holes let you screw the base to a shelf first.
 
 The small hole at the back, next to the trousers, leads to the BOOT button (short press: play the next surprise; hold for 3 seconds: Wi-Fi reset).
 The USB cable leaves on his right-hand side (left when seen from the front).

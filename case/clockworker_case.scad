@@ -4,7 +4,7 @@
 // Board frame: origin = centre of the PCB, x = long edge (USB at -x), y = up,
 // z = towards the viewer, back of the PCB at z = 0.
 
-part = "all"; // [all, front, rear, head, hat, eyes, pupils, moustache, hands, belt, bum, trousers, boots, pins, badge]
+part = "all"; // [all, front, rear, head, hat, eyes, pupils, moustache, hands, belt, bum, trousers, boots, pins, badge, base, fit_test]
 placed = false;     // true: export a part where it sits in the assembly (for checks)
 
 /* [Fit: change these if something is tight or loose] */
@@ -13,6 +13,7 @@ speaker_d = 40;     // diameter of the round speaker
 screw_pilot = 2.6;  // M3 screwing straight into plastic; use 4.1 for heat-set inserts
 usb_y0 = -9.5;      // USB opening, wide enough for micro-USB and USB-C boards
 usb_y1 = 17.3;
+slide_gap = 0.25;   // gap on each side between the rails of the base and the slots in the soles
 tilt = 10;          // how far he leans back, degrees
 
 /* [Hidden] */
@@ -29,6 +30,9 @@ spk = [0, -9];
 head_z = -7.5; pin_z = -13; // the head is fixed to the back only, so the case still opens
 bum_y = -11; waist = -1;
 boot_x = 27; boot_lift = 9; body_shift = -12;
+
+slot = [5, 8, 3]; slot_end = -30;          // half width at the sole and inside, depth; closed end near the toes
+base_size = [104, 106, 4];
 
 ORANGE = "#f0642c"; SKIN = "#f2b98a"; YELLOW = "#ffc72e"; BLUE = "#4a66c4"; BROWN = "#5a3a24"; DARK = "#26262e";
 
@@ -209,6 +213,33 @@ module trousers() {
 
 // ---- Boots (world frame: z up, he looks towards -y) -----------------------------------
 module to_world() { translate([0, body_shift, boot_lift]) rotate([-tilt, 0, 0]) rotate([90, 0, 0]) translate([0, -body[2], 0]) children(); }
+module section(half0, half1, z0, z1, y) { translate([0, y, 0]) rotate([90, 0, 0]) linear_extrude(0.01) polygon([[-half0, z0], [half0, z0], [half1, z1], [-half1, z1]]); }
+module sole_slot() { // wider inside than at the sole, open at the heel only
+  hull() for (y = [slot_end, 60]) section(slot[0], slot[1], 0, slot[2], y);
+  translate([-slot[0], slot_end, -1]) cube([2 * slot[0], 60 - slot_end, 1.01]);
+}
+module rail(y0 = slot_end + 0.2, y1 = 38) { // fits the slot; the front end is slimmer to find its way in
+  h = slot[2] - 0.3; a = slot[0] - slide_gap; b = a + (slot[1] - slot[0]) * h / slot[2];
+  hull() { section(a - 1.5, b - 1.5, 0, h - 0.5, y0); for (y = [y0 + 5, y1]) section(a, b, 0, h, y); }
+  translate([-a + 1.5, y0, -0.5]) cube([2 * a - 3, y1 - y0, 0.6]); // joins it to the plate
+}
+module base() { // counterpart: slide him on from the front
+  difference() {
+    translate([0, -3.5, -base_size[2]]) hull() {
+      linear_extrude(base_size[2] - 1) offset(12) square([base_size[0] - 24, base_size[1] - 24], center = true);
+      linear_extrude(base_size[2]) offset(11) square([base_size[0] - 24, base_size[1] - 24], center = true);
+    }
+    for (y = [-36, 29]) translate([0, y, -base_size[2]]) { // countersunk, to screw it to a shelf
+      translate([0, 0, -1]) cylinder(d = 3.6, h = 10);
+      translate([0, 0, base_size[2] - 2]) cylinder(d1 = 3.6, d2 = 7.8, h = 2.1);
+    }
+  }
+  for (x = [-1, 1]) translate([x * boot_x, 0, 0]) rail();
+}
+module fit_test() { // a short piece of slot and rail, to try the fit first
+  translate([-14, 0, 0]) difference() { translate([-12, -10, 0]) cube([24, 20, 5]); translate([0, 23, 0]) sole_slot(); }
+  translate([14, 0, 0]) { translate([-12, -10, 0]) cube([24, 24, 2]); translate([0, 0, 2]) rail(-9, 12); }
+}
 module boot() { // the one at +x
   difference() {
     intersection() {
@@ -225,6 +256,7 @@ module boot() { // the one at +x
     }
     to_world() slab(back_out - clearance, face_out + clearance) offset(clearance) outline(body, 8);
     to_world() translate([-50, -31.5, face_out - 1]) cube([100, 20, 3.2]); // room for the belt
+    translate([boot_x, 0, 0]) sole_slot();
   }
 }
 
@@ -261,7 +293,7 @@ module assembly() {
   color(BLUE) p_back() trousers();
 }
 
-if (part == "all") { to_world() assembly(); color(BROWN) boots_world(); }
+if (part == "all") { to_world() assembly(); color(BROWN) boots_world(); color("#8a8d93") base(); }
 else if (placed) {
   if (part == "front") front(); if (part == "rear") rear(); if (part == "board") board();
   if (part == "head") p_head(); if (part == "hat") p_hat(); if (part == "eyes") p_eyes();
@@ -284,4 +316,6 @@ else if (part == "badge") badge();
 else if (part == "bum") bum();
 else if (part == "trousers") trousers();
 else if (part == "boots") boots_world();
+else if (part == "base") translate([0, 0, base_size[2]]) base();
+else if (part == "fit_test") fit_test();
 else if (part == "pins") for (x = [-5, 5]) translate([x, 0, 0]) pin();
