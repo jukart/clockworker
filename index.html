@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="de">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -20,72 +20,72 @@
 </style>
 </head>
 <body>
-<canvas id="screen" width="320" height="240" role="img" aria-label="Clock whose digits are rebuilt by tiny workers"></canvas>
+<canvas id="screen" width="320" height="240" role="img" aria-label="Uhr, deren Ziffern von winzigen Bauarbeitern umgebaut werden"></canvas>
 <form id="controls">
-  <button type="button" id="next">Skip to next change</button>
-  <label>Set time <input type="time" id="time"></label>
-  <button type="button" id="live">Real time</button>
-  <label>Clock speed
+  <button type="button" id="next">Zum nächsten Umbau</button>
+  <label>Uhrzeit stellen <input type="time" id="time"></label>
+  <button type="button" id="live">Echte Zeit</button>
+  <label>Tempo
     <select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
   </label>
 </form>
 <form id="alarm">
-  <label><input type="checkbox" id="alarmOn"> Alarm</label>
-  <input type="time" id="alarmTime" aria-label="Alarm time" required>
-  <select id="alarmRepeat" aria-label="Alarm days">
-    <option value="0">Once</option><option value="1">Daily</option>
-    <option value="2">Monday to Friday</option><option value="3">Weekends</option>
+  <label><input type="checkbox" id="alarmOn"> Wecker</label>
+  <input type="time" id="alarmTime" aria-label="Weckzeit" required>
+  <select id="alarmRepeat" aria-label="Wecktage">
+    <option value="0">Einmal</option><option value="1">Täglich</option>
+    <option value="2">Mo-Fr</option><option value="3">Sa+So</option>
   </select>
-  <button type="button" id="tryAlarm">Try alarm</button>
-  <button type="button" id="tryWake">Try wake-up</button>
+  <button type="button" id="tryAlarm">Wecker testen</button>
+  <button type="button" id="tryWake">Aufwachen testen</button>
 </form>
 <form id="timer">
-  <label>Timer <input type="number" id="timerMinutes" min="1" max="99" value="5" required></label> minutes
+  <label>Timer <input type="number" id="timerMinutes" min="1" max="99" value="5" required></label> Minuten
   <button id="timerStart">Start</button>
 </form>
 <form id="surprises">
-  <span>Surprises:</span>
+  <span>Überraschungen:</span>
   <button type="button" data-scene="break">Brotzeit</button>
-  <button type="button" data-scene="cat">Cat</button>
-  <button type="button" data-scene="night">Night shift</button>
+  <button type="button" data-scene="cat">Katze</button>
+  <button type="button" data-scene="night">Nachtschicht</button>
   <button type="button" data-scene="ufo">UFO</button>
 </form>
 <form id="gags">
   <span>Gags:</span>
-  <button type="button" data-scene="drop">Dropped piece</button>
-  <button type="button" data-scene="doze">Nap</button>
-  <button type="button" data-scene="dance">Dance</button>
-  <button type="button" data-scene="rain">Rain</button>
-  <button type="button" data-scene="pigeon">Pigeon</button>
-  <button type="button" data-scene="clean">Cleaning</button>
-  <label>Cleanliness <select id="cleanliness"><option value="0">low</option><option value="1">normal</option><option value="2" selected>high</option><option value="3">spotless</option></select></label>
+  <button type="button" data-scene="drop">Teil fällt</button>
+  <button type="button" data-scene="doze">Nickerchen</button>
+  <button type="button" data-scene="dance">Tanz</button>
+  <button type="button" data-scene="rain">Regenguss</button>
+  <button type="button" data-scene="pigeon">Taube</button>
+  <button type="button" data-scene="clean">Putzen</button>
+  <label>Sauberkeit <select id="cleanliness"><option value="0">Gering</option><option value="1">Normal</option><option value="2" selected>Hoch</option><option value="3">Blitzblank</option></select></label>
 </form>
 <form id="days">
-  <span>Special days:</span>
-  <button type="button" data-scene="beer">Friday beer</button>
-  <button type="button" data-scene="cake">Birthday cake</button>
-  <button type="button" id="december">December</button>
-  <button type="button" id="nightRest">Night rest</button>
+  <span>Besondere Tage:</span>
+  <button type="button" data-scene="beer">Feierabendbier</button>
+  <button type="button" data-scene="cake">Geburtstagstorte</button>
+  <button type="button" id="december">Dezember</button>
+  <button type="button" id="nightRest">Nachtruhe</button>
 </form>
 <form id="birthdays">
-  Birthdays:
-  <span><input type="text" placeholder="Name" maxlength="12" size="10" aria-label="Name 1"> <input type="date" aria-label="Birthday 1"></span>
-  <span><input type="text" placeholder="Name" maxlength="12" size="10" aria-label="Name 2"> <input type="date" aria-label="Birthday 2"></span>
-  <span><input type="text" placeholder="Name" maxlength="12" size="10" aria-label="Name 3"> <input type="date" aria-label="Birthday 3"></span>
+  Geburtstage:
+  <span><input type="text" placeholder="Name" maxlength="12" size="10" aria-label="Name 1"> <input type="date" aria-label="Geburtstag 1"></span>
+  <span><input type="text" placeholder="Name" maxlength="12" size="10" aria-label="Name 2"> <input type="date" aria-label="Geburtstag 2"></span>
+  <span><input type="text" placeholder="Name" maxlength="12" size="10" aria-label="Name 3"> <input type="date" aria-label="Geburtstag 3"></span>
 </form>
 <form id="weather">
-  <label>Weather in <input type="text" id="town" placeholder="Town or postcode" maxlength="40" size="18"></label>
-  <button>Show</button>
-  <label>or try <select id="tryWeather">
-    <option value="">real weather</option>
-    <option value="0 24 1">Sun</option><option value="0 9 0">Clear night</option><option value="3 14 1">Clouds</option>
-    <option value="45 4 1">Fog</option><option value="63 11 1">Rain</option><option value="73 -3 1">Snow</option>
-    <option value="95 19 1">Thunderstorm</option>
+  <label>Wetter in <input type="text" id="town" placeholder="Ort oder Postleitzahl" maxlength="40" size="18"></label>
+  <button>Anzeigen</button>
+  <label>oder testen <select id="tryWeather">
+    <option value="">Echtes Wetter</option>
+    <option value="0 24 1">Klar</option><option value="0 9 0">Klare Nacht</option><option value="3 14 1">Bewölkt</option>
+    <option value="45 4 1">Nebel</option><option value="63 11 1">Regen</option><option value="73 -3 1">Schnee</option>
+    <option value="95 19 1">Gewitter</option>
   </select></label>
   <span id="place"></span>
 </form>
-<p id="credit">Weather data by <a href="https://open-meteo.com/">Open-Meteo.com</a></p>
-<p id="sound" hidden>Click anywhere on the page to allow the alarm sound.</p>
+<p id="credit">Wetterdaten: <a href="https://open-meteo.com/">Open-Meteo.com</a></p>
+<p id="sound" hidden>Klicke irgendwo auf die Seite, um den Weckton zu erlauben.</p>
 <script src="src/logic.js"></script>
 <script src="src/render.js"></script>
 <script>
@@ -152,14 +152,14 @@
       const found = await getJson('https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&format=json&name=' + encodeURIComponent(town));
       if (mine !== lookup) return;
       const p = found.results && found.results[0];
-      if (!p) { realWeather = null; $('place').textContent = 'Town not found'; return; }
+      if (!p) { realWeather = null; $('place').textContent = 'Ort nicht gefunden'; return; }
       const { current } = await getJson(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,weather_code,is_day`);
       if (mine !== lookup) return;
       realWeather = { kind: Clockworker.weatherKind(current.weather_code), temp: Math.round(current.temperature_2m), day: !!current.is_day };
       weatherAt = Date.now();
       $('place').textContent = [p.name, p.admin1, p.country].filter(Boolean).join(', ');
     } catch {
-      if (mine === lookup) $('place').textContent = 'No connection to the weather service';
+      if (mine === lookup) $('place').textContent = 'Keine Verbindung zum Wetterdienst';
     }
   }
   function currentWeather() {
@@ -398,7 +398,7 @@
     rememberRing();
     if (shownEnabled !== alarm.enabled || $('alarmOn').checked !== alarmActive()) showAlarm(); // it rang or was stopped
     // Only when it changes: Safari drops a click if the label is replaced while the button is pressed
-    const label = timer.state === 'idle' ? 'Start' : 'Stop';
+    const label = timer.state === 'idle' ? 'Start' : 'Stopp';
     if ($('timerStart').textContent !== label) $('timerStart').textContent = label;
     showWakePreview();
     playSound();
