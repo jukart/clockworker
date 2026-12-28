@@ -34,7 +34,7 @@ boot_x = 27; boot_lift = 9; body_shift = -12;
 slot = [5, 8, 3]; slot_end = -30;          // half width at the sole and inside, depth; closed end near the toes
 base_size = [104, 106, 4];
 
-ORANGE = "#f0642c"; SKIN = "#f2b98a"; YELLOW = "#ffc72e"; BLUE = "#4a66c4"; BROWN = "#5a3a24"; DARK = "#26262e";
+ORANGE = "#f0642c"; SKIN = "#f2b98a"; WHITE = "#f2f2ee"; BLUE = "#4a66c4"; BROWN = "#5a3a24"; DARK = "#26262e";
 
 module outline(b, r) { translate([(b[0] + b[1]) / 2, (b[2] + b[3]) / 2]) offset(r) square([b[1] - b[0] - 2 * r, b[3] - b[2] - 2 * r], center = true); }
 module slab(z0, z1) { translate([0, 0, z0]) linear_extrude(z1 - z0) children(); }
@@ -286,8 +286,8 @@ module assembly() {
   color(ORANGE) { front(); rear(); }
   board();
   color(SKIN) { p_head(); p_hands(); p_back() bum(); }
-  color(YELLOW) { p_hat(); p_badge(); }
-  color("white") p_eyes();
+  color(WHITE) { p_hat(); p_badge(); }
+  color(WHITE) p_eyes();
   color(DARK) { p_pupils(); p_belt(); }
   color(BROWN) { p_moustache(); }
   color(BLUE) p_back() trousers();

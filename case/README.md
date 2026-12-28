@@ -6,7 +6,7 @@ in print orientation, and `build.sh` exports them again after a change.
 | File | Colour | Notes |
 |---|---|---|
 | front, rear | orange | 3 walls, 20 % infill |
-| hat, badge | yellow | 15 % infill; the badge frames the light sensor opening |
+| hat, badge | white, like a site manager (or yellow) | 15 % infill; the badge frames the light sensor opening |
 | head, hands, bum | skin | 15 % infill |
 | trousers | blue | glue on over the speaker holes |
 | boots, moustache | brown | **boots: 100 % infill**, the weight keeps him upright |
@@ -20,10 +20,10 @@ PLA, 0.2 mm layers, no supports.
 
 ### With five colours
 
-Orange, yellow, skin, blue and black are enough:
+Orange, white, skin, blue and black are enough:
 
 - Print the boots (still with 100 % infill) and the moustache in black instead of brown.
-- Leave out `eyes` and `pupils` and glue on googly eyes, or print the eyes in any light colour and paint them.
+- With a yellow hat and no white: leave out `eyes` and `pupils` and glue on googly eyes.
 
 Every part has a single colour, so no multi-colour printer is needed.
 
