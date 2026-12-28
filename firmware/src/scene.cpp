@@ -414,6 +414,47 @@ void seated(int x, int y, bool flip, const char* const* head, int nod, int swing
   }
 }
 
+void grime(int cx, int cy, bool vertical, int level, int seed) {  // specks and smears on a piece
+  for (int i = 0; i < level * 4; i++) {
+    const int along = (i * 17 + seed * 7) % 33 - 16, across = (i * 5 + seed * 3) % 7 - 4, length = i % 3 == 0 ? 4 : 2;
+    const uint8_t color = i % 4 == 1 ? Orange : Brown;
+    if (vertical) rect(cx + across, cy + along, 2, length, color);
+    else rect(cx + along, cy + across, length, 2, color);
+  }
+}
+
+void cleaning(const World& world, const Worker& w, int x, int y, int top) {  // bucket, sponge on a pole, foam
+  const Scene& s = world.scene;
+  const int t = world.tick;
+  const bool down = w.ladder > 0;
+  const int bx = down ? x + 14 : x + (w.dir < 0 ? -12 : 5), by = down ? FLOOR_Y - 8 : y - 9;
+  rect(bx, by + 1, 8, 7, Grey);  // bucket with foam
+  rect(bx, by + 3, 8, 1, Trousers);
+  rect(bx + 1, by - 1, 3, 2, Pale);
+  rect(bx + 4, by, 3, 1, Pale);
+  if (s.phase != ScenePhase::Scrub || w.phase != Phase::Work) return;
+  const Segment& g = SEGMENTS[s.spot];
+  const int p = t % 40;
+  const int sway = roundOf(p < 20 ? p * 1.6 - 16 : 48 - p * 1.6);
+  const int sx = DIGIT_X[s.digit] + g.cx + (g.vertical ? 0 : sway), sy = DIGIT_Y + g.cy + (g.vertical ? sway : 0);
+  const int hx = x + w.dir * 4, hy = top - 1;
+  for (int i = 0; i <= 12; i++) rect(roundOf(hx + (sx - hx) * i / 12.0), roundOf(hy + (sy - hy) * i / 12.0), 2, 2, Brown);
+  for (int i = 0; i < 7; i++) rect(sx - 8 + (i * 5 + t / 8) % 16, sy - 5 + (i * 7 + t / 5) % 14, 2, 2, Pale);
+  rect(sx - 4, sy - 3, 8, 6, Yellow);
+  rect(sx - 4, sy + 2, 8, 1, Orange);
+}
+
+void gleam(const World& world) {  // the clean digit sparkles
+  const int d = world.scene.digit;
+  for (int s = 0; s < 7; s++) {
+    if (!(world.masks[d] >> s & 1) || (world.tick / 8 + s) % 3) continue;
+    const int x = DIGIT_X[d] + SEGMENTS[s].cx + s % 3 * 3 - 3, y = DIGIT_Y + SEGMENTS[s].cy;
+    rect(x - 3, y, 7, 1, Pale);
+    rect(x, y - 3, 1, 7, Pale);
+    rect(x - 1, y - 1, 3, 3, Pale);
+  }
+}
+
 void umbrella(int x, int top, uint8_t color) {
   rect(x, top - 12, 1, 12, Grey);
   rect(x - 4, top - 17, 9, 1, color);
@@ -609,6 +650,7 @@ void worker(const World& world, const Worker& w) {
     rect(x + (flip ? -7 : 2), top - 13, 5, 4, Grey);
   }
   if (w.role == Role::Kicker) generator(world, x, y);
+  if (w.role == Role::Cleaner) cleaning(world, w, x, y, top);
   if (w.role == Role::Guest && w.digit == 0) trolley(world, x, w.cake);
   if (treat && scene.phase != ScenePhase::Bring && (w.role == Role::Guest || w.role == Role::Foreman))
     enjoy(scene, w, x, top, flip);
@@ -881,6 +923,8 @@ void drawClock(const World& world, int seconds, const Date& date) {
       const int shake = moving ? static_cast<int>(by->timer * 14) % 2 : 0;
       bar(DIGIT_X[d] + SEGMENTS[s].cx + shake, DIGIT_Y + SEGMENTS[s].cy + hit, SEGMENTS[s].vertical);
       const bool vertical = SEGMENTS[s].vertical;
+      if (world.surprises)
+        grime(DIGIT_X[d] + SEGMENTS[s].cx + shake, DIGIT_Y + SEGMENTS[s].cy + hit, vertical, world.surprises->dirt[d][s], d * 7 + s);
       const bool open = !vertical || ((s == 1 || s == 5) && !(world.masks[d] & 1));  // nothing above it
       if (sky == WeatherKind::Snow && !moving && open)
         snowOn(DIGIT_X[d] + SEGMENTS[s].cx, DIGIT_Y + SEGMENTS[s].cy + hit - (vertical ? 23 : 5), vertical);
@@ -900,6 +944,7 @@ void drawClock(const World& world, int seconds, const Date& date) {
   if (strike >= 0 && strike < 0.35) lightning(roundOf(scene.helper->x), FLOOR_Y - 34);
   if (world.scene.kind == SceneKind::Cat) cat(world.scene);
   if (world.scene.kind == SceneKind::Ufo) saucer(world);
+  if (world.scene.phase == ScenePhase::Pack) gleam(world);
   const int level = lightLevel(world.scene);
   if (level < 5) darken(world, level);
   if (timing) sign(*world.timer);  // it can be read in the dark, too

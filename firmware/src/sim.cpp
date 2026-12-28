@@ -308,13 +308,14 @@ BigJob biggestJob(const int now[4], const int next[4]) {
 // --- Surprises ---
 
 int32_t gagPause(Surprises& s) { return static_cast<int32_t>((20 + 20 * random01(s.seed)) * MINUTE); }
-bool isGag(SceneKind kind) { return kind >= SceneKind::Drop; }  // includes the treats
-bool isTreat(SceneKind kind) { return kind >= SceneKind::Beer; }
+bool isGag(SceneKind kind) { return kind >= SceneKind::Drop; }  // includes the treats and the cleaning
+bool isTreat(SceneKind kind) { return kind == SceneKind::Beer || kind == SceneKind::Cake; }
 
 int32_t pauseTicks(Surprises& s) { return static_cast<int32_t>((1 + 2 * random01(s.seed)) * HOUR); }
 
 // Seconds of peace a scene needs before the foreman has to be back at work.
 double sceneRoom(SceneKind kind) {
+  if (kind == SceneKind::Clean) return 22;
   if (isTreat(kind)) return 17;
   if (isGag(kind)) return kind == SceneKind::Drop ? 8 : kind == SceneKind::Doze ? 19 : 14;
   return kind == SceneKind::Cat     ? CAT_ROOM
@@ -348,10 +349,54 @@ Worker* addHelper(World& world, Role role, int side, double target) {
   return &w;
 }
 
+// --- Dirt: pieces that stay on the wall for long get dirty; one that is swapped is clean. ---
+constexpr int DIRTY = 6, MAX_DIRT = 3;  // when a digit gets cleaned; per piece
+constexpr double WIPE_TIME = 1.1, ADMIRE = 2;  // s
+
+void stepDirt(World& world, bool rest) {
+  Surprises& s = *world.surprises;
+  if (world.tick % TICKS) return;
+  for (int i = 0; i < 28; i++)
+    if (!(world.masks[i / 7] >> i % 7 & 1)) s.dirt[i / 7][i % 7] = 0;
+  if (rest || world.tick % (4 * MINUTE)) return;
+  const int i = static_cast<int>(random01(s.seed) * 28);
+  uint8_t& dirt = s.dirt[i / 7][i % 7];
+  if (world.masks[i / 7] >> i % 7 & 1 && dirt < MAX_DIRT) dirt++;
+}
+
+int dirtiest(const World& world, int& digit) {  // returns how dirty it is
+  int most = 0;
+  digit = 1;
+  for (int d = 0; d < 4; d++) {
+    int sum = 0;
+    for (int dirt : world.surprises->dirt[d]) sum += dirt;
+    if (sum <= most) continue;
+    most = sum;
+    digit = d;
+  }
+  return most;
+}
+
+int nextWipe(const World& world, int digit) {  // segment, or -1 if all are clean
+  for (int s : {0, 5, 1, 6, 4, 2, 3})          // from top to bottom
+    if (world.surprises->dirt[digit][s] && world.masks[digit] >> s & 1) return s;
+  return -1;
+}
+
 void startGag(World& world) {
   Scene& s = world.scene;
   s.side = random01(world.surprises->seed) < 0.5 ? -1 : 1;
-  if (isTreat(s.kind)) {
+  if (s.kind == SceneKind::Clean) {
+    const bool enough = dirtiest(world, s.digit) >= DIRTY;
+    uint8_t* dirt = world.surprises->dirt[s.digit];
+    for (int k = 0; k < 7 && !enough; k++)  // asked for: then there has to be something to do
+      if (world.masks[s.digit] >> k & 1) dirt[k] = std::max<uint8_t>(dirt[k], 1 + k % 3);
+    s.side = s.digit < 2 ? -1 : 1;
+    s.spot = nextWipe(world, s.digit);
+    s.phase = ScenePhase::Come;
+    s.helper = addHelper(world, Role::Cleaner, s.side, DIGIT_X[s.digit] + 27);
+    s.helper->hasLadder = true;
+  } else if (isTreat(s.kind)) {
     s.phase = ScenePhase::Bring;
     const int spots[4] = {142, 118, 188, 210};  // the first one pushes the trolley
     for (int i = 0; i < 4; i++) {
@@ -432,11 +477,15 @@ void stepSurprises(World& world, int longest, int ticksLeft) {
     if (s.birthday && hour >= 8 && hour <= 20) s.treat = SceneKind::Cake;
     else if (world.weekday == 5 && hour >= 16 && hour <= 18) s.treat = SceneKind::Beer;
   }
+  stepDirt(world, rest);
+  int digit;
+  const bool dirty = !rest && dirtiest(world, digit) >= DIRTY;
   const bool due = s.wait < 0 || (s.wait == 0 && !rest);
-  if (!due && s.gagWait > 0 && s.wanted == SceneKind::None && s.treat == SceneKind::None) return;
+  if (!due && s.gagWait > 0 && s.wanted == SceneKind::None && s.treat == SceneKind::None && !dirty) return;
   if (s.lastGag == SceneKind::Dance && world.weather.kind >= WeatherKind::Rain) s.lastGag = SceneKind::Rain;  // no shower gag in real rain
   const SceneKind kind = s.wanted != SceneKind::None ? s.wanted
                          : s.treat != SceneKind::None ? s.treat
+                         : dirty ? SceneKind::Clean
                          : due  ? static_cast<SceneKind>(static_cast<int>(s.last) % 4 + 1)
                          : rest ? SceneKind::Doze
                                 : static_cast<SceneKind>(static_cast<int>(s.lastGag) % 4 + 5);
@@ -445,6 +494,8 @@ void stepSurprises(World& world, int longest, int ticksLeft) {
   s.wanted = SceneKind::None;
   if (isTreat(kind)) {
     s.treat = SceneKind::None;
+  } else if (kind == SceneKind::Clean) {
+    // comes on its own, the others keep their turns
   } else if (isGag(kind)) {
     if (!rest) s.lastGag = kind;
     s.gagWait = gagPause(s);
@@ -461,7 +512,10 @@ void setPhase(Scene& s, ScenePhase phase) {
 
 void endGag(World& world) {
   for (Worker& w : world.workers) {
-    if (w.role >= Role::Porter) w.phase = Phase::Leave;
+    if (w.role >= Role::Porter) {
+      w.phase = Phase::Leave;
+      w.ladder = 0;
+    }
     if (w.role != Role::Banger) w.hop = 0;
   }
   world.scene = Scene();
@@ -479,12 +533,13 @@ void stepGag(World& world, bool busy, double dt) {
   const auto jumpOff = [&] {
     w.phase = Phase::Shift;
     w.ladder = 0;
+    s.fromX = w.x;
     s.fromY = w.y;
     setPhase(s, ScenePhase::Jump);
   };
   s.timer += dt;
   if (busy && s.phase != ScenePhase::Jump) {
-    if (s.kind != SceneKind::Doze || w.y == FLOOR_Y) {
+    if ((s.kind != SceneKind::Doze && s.kind != SceneKind::Clean) || w.y == FLOOR_Y) {
       endGag(world);
       return;
     }
@@ -540,7 +595,7 @@ void stepGag(World& world, bool busy, double dt) {
       break;
     case ScenePhase::Jump: {
       const double p = std::min(1.0, s.timer / 0.5);
-      w.x = 160 + s.side * 16 * p;
+      w.x = s.fromX + s.side * 16 * p;
       w.y = s.fromY + (FLOOR_Y - s.fromY) * p - 40 * p * (1 - p);
       if (p < 1) break;
       w.y = FLOOR_Y;
@@ -559,6 +614,44 @@ void stepGag(World& world, bool busy, double dt) {
         d.hop = jumpHeight(s.timer * 2, 4);
       }
       if (s.timer >= DANCE) endGag(world);
+      break;
+
+    // The cleaner puts up his ladder and wipes all dirty pieces of a digit, from top to bottom.
+    case ScenePhase::Come:
+      if (w.x == w.target) setPhase(s, ScenePhase::Set);
+      break;
+    case ScenePhase::Set: {
+      const double full = FLOOR_Y - DIGIT_Y - SEGMENTS[s.spot].cy + 2;
+      w.ladder = approach(w.ladder, full, EXTEND * dt);
+      if (w.ladder != full) break;
+      w.phase = Phase::Up;
+      setPhase(s, ScenePhase::Scrub);
+      break;
+    }
+    case ScenePhase::Scrub: {
+      const double y = DIGIT_Y + SEGMENTS[s.spot].cy + 12;
+      if (w.y != y) {
+        w.y = approach(w.y, y, CLIMB * dt);
+        w.timer = 0;
+        break;
+      }
+      w.phase = Phase::Work;
+      w.dir = SEGMENTS[s.spot].cx < 27 ? -1 : 1;
+      w.timer += dt;
+      if (w.timer < WIPE_TIME) break;
+      world.surprises->dirt[s.digit][s.spot] = 0;
+      w.timer = 0;
+      w.phase = Phase::Down;
+      s.spot = nextWipe(world, s.digit);
+      if (s.spot < 0) setPhase(s, ScenePhase::Pack);
+      break;
+    }
+    case ScenePhase::Pack:
+      w.y = approach(w.y, FLOOR_Y, CLIMB * dt);
+      if (w.y != FLOOR_Y) break;
+      w.phase = Phase::Shift;
+      w.ladder = approach(w.ladder, 0, EXTEND * dt);
+      if (w.ladder == 0 && s.timer >= ADMIRE) endGag(world);  // a look at the sparkling digit
       break;
 
     // Beer for the weekend, or a birthday cake.
@@ -1151,8 +1244,8 @@ void stepWorld(World& world) {
     else if (w.role == Role::Porter || w.role == Role::Dancer || w.role == Role::Walker || w.role == Role::Guest) {
       const bool porter = w.role == Role::Porter;
       if (walkTo(w, w.target, porter ? DT : DT * 1.6) && !porter) w.dir = -w.side;
-    } else if (w.role == Role::Dozer) {
-      if (w.phase == Phase::Up) w.moving = true;
+    } else if (w.role == Role::Dozer || w.role == Role::Cleaner) {
+      if (w.phase == Phase::Up || w.phase == Phase::Down) w.moving = true;
       else if (w.y == FLOOR_Y) walkTo(w, w.target, DT);
     } else if (w.role == Role::Sleeper) {
       if (walkTo(w, w.target, DT * 0.5)) w.dir = w.target < 160 ? 1 : -1;

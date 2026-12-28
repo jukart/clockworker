@@ -14,7 +14,7 @@ struct Segment { int cx, cy; bool vertical; int ladder; };
 extern const Segment SEGMENTS[7];
 extern const uint8_t DIGIT_MASK[10];
 
-enum class Role : uint8_t { Foreman, Climber, Carrier, Banger, Lurer, Rigger, Searcher, Kicker, Witness, Sleeper, Porter, Dozer, Dancer, Walker, Guest, Timekeeper };
+enum class Role : uint8_t { Foreman, Climber, Carrier, Banger, Lurer, Rigger, Searcher, Kicker, Witness, Sleeper, Porter, Dozer, Dancer, Walker, Guest, Timekeeper, Cleaner };
 enum class Phase : uint8_t { Shift, Fetch, Extend, Up, Work, Down, Collapse, Handoff, Queue, Leave, Lower, Hoist };
 enum class Repeat : uint8_t { Once, Daily, Weekdays, Weekend };
 enum class AlarmState : uint8_t { Idle, Ringing, Snoozed };
@@ -80,7 +80,8 @@ struct Alarm {
 // Surprises: rare scenes for the quiet part of a minute. They never touch the digits.
 enum class SceneKind : uint8_t { None, Break, Cat, Night, Ufo,       // played in this order, over and over
                                  Drop, Doze, Dance, Rain,              // small gags, more often, also in turn
-                                 Beer, Cake };                         // on certain days, on the hour
+                                 Beer, Cake,                           // on certain days, on the hour
+                                 Clean };                              // when a digit is dirty
 enum class ScenePhase : uint8_t {
   Walk, Call, Lower, Eat, Warn, Raise,                             // lunch break (starts with Walk)
   Up, Perch, Sleep, Awake, Down, Follow, Startled, Off, Sulk, Run,  // cat (starts with Walk)
@@ -88,6 +89,7 @@ enum class ScenePhase : uint8_t {
   Arrive, Lift, Gone, Away, Return, Unload, Drop, Flee,             // UFO
   Carry, Fall, Ouch, Pick, Enter, Ladder, Climb, Nap, Caught, Jump, Gather, Dance, Cloud, Rain, Clear,  // gags
   Bring, Toast, Treat,  // beer or cake
+  Come, Set, Scrub, Pack,  // cleaning
 };
 
 struct Birthday {
@@ -109,6 +111,7 @@ struct Surprises {
   bool birthday = false;               // whoever knows the date sets both
   char names[48] = "";
   SceneKind wanted = SceneKind::None;  // to play next, instead of waiting
+  uint8_t dirt[4][7] = {};             // 0-3 for every piece
 };
 
 struct Scene {
@@ -118,6 +121,7 @@ struct Scene {
   double beam = 0;  // lunch break: height of the beam
   int minute = 0;  // UFO: when it left with the foreman
   // the cat; the UFO uses the positions too
+  int spot = 0;  // cleaning: the segment being wiped
   int digit = 0, side = 0, dir = 1;
   double nap = 0, x = 0, y = 0, leap = 0, fromX = 0, fromY = 0, toX = 0, toY = 0, anim = 0;
   bool moving = false;

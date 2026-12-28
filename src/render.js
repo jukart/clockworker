@@ -172,6 +172,36 @@
         }
       }
     }
+    function grime(cx, cy, vertical, level, seed) { // specks and smears on a piece
+      for (let i = 0; i < level * 4; i++) {
+        const along = (i * 17 + seed * 7) % 33 - 16, across = (i * 5 + seed * 3) % 7 - 4, long = i % 3 === 0 ? 4 : 2;
+        const color = i % 4 === 1 ? PAL.O : PAL.N;
+        if (vertical) rect(cx + across, cy + along, 2, long, color); else rect(cx + along, cy + across, long, 2, color);
+      }
+    }
+
+    function cleaning(w, x, y, top) { // bucket, sponge on a pole, foam
+      const s = scene && scene.name === 'clean' && scene.helper === w ? scene : null, t = world.tick;
+      const down = w.ladder > 0, bx = down ? x + 14 : x + (w.dir < 0 ? -12 : 5), by = down ? L.FLOOR_Y - 8 : y - 9;
+      rect(bx, by + 1, 8, 7, PAL.G); rect(bx, by + 3, 8, 1, PAL.B); // bucket with foam
+      rect(bx + 1, by - 1, 3, 2, PAL.R); rect(bx + 4, by, 3, 1, PAL.R);
+      if (!s || s.phase !== 'scrub' || w.phase !== 'work') return;
+      const g = L.SEGMENTS[s.spot], p = t % 40, sway = p < 20 ? p * 1.6 - 16 : 48 - p * 1.6;
+      const sx = L.DIGIT_X[s.digit] + g.cx + (g.vertical ? 0 : Math.round(sway)), sy = L.DIGIT_Y + g.cy + (g.vertical ? Math.round(sway) : 0);
+      const hx = x + w.dir * 4, hy = top - 1;
+      for (let i = 0; i <= 12; i++) rect(Math.round(hx + (sx - hx) * i / 12), Math.round(hy + (sy - hy) * i / 12), 2, 2, PAL.N);
+      for (let i = 0; i < 7; i++) rect(sx - 8 + (i * 5 + Math.floor(t / 8)) % 16, sy - 5 + (i * 7 + Math.floor(t / 5)) % 14, 2, 2, PAL.R);
+      rect(sx - 4, sy - 3, 8, 6, C.alert); rect(sx - 4, sy + 2, 8, 1, PAL.O);
+    }
+
+    function gleam() { // the clean digit sparkles
+      for (let s = 0; s < 7; s++) {
+        if (!(world.masks[scene.digit] >> s & 1) || (Math.floor(world.tick / 8) + s) % 3) continue;
+        const x = L.DIGIT_X[scene.digit] + L.SEGMENTS[s].cx + s % 3 * 3 - 3, y = L.DIGIT_Y + L.SEGMENTS[s].cy;
+        rect(x - 3, y, 7, 1, PAL.R); rect(x, y - 3, 1, 7, PAL.R); rect(x - 1, y - 1, 3, 3, PAL.R);
+      }
+    }
+
     // Horizontal and vertical bevelled bars, 11px thick, centred on cx,cy
     function bar(cx, cy, vertical) {
       const len = vertical ? 47 : 43;
@@ -507,6 +537,7 @@
         rect(x + (flip ? -7 : 2), top - 13, 5, 4, PAL.G);
       }
       if (w.role === 'kicker') generator(x, y);
+      if (w.role === 'cleaner') cleaning(w, x, y, top);
       if (w.role === 'guest' && w.digit === 0) trolley(x, w.cake);
       if (treat && scene.phase !== 'bring' && (w.role === 'guest' || w.role === 'foreman')) enjoy(w, x, top, flip);
       if (ouch) { if (scene.timer < 0.7) text5x7('!', x - 2, top - 18, C.alert); else stars(x, top - 12); }
@@ -676,6 +707,7 @@
         const hit = world.workers.some(w => w.role === 'banger' && w.digit === d && w.hop > 7) ? -1 : 0;
         const shake = busy ? Math.floor(by.timer * 14) % 2 : 0;
         bar(L.DIGIT_X[d] + g.cx + shake, L.DIGIT_Y + g.cy + hit, g.vertical);
+        if (world.surprises) grime(L.DIGIT_X[d] + g.cx + shake, L.DIGIT_Y + g.cy + hit, g.vertical, world.surprises.dirt[d * 7 + s], d * 7 + s);
         const open = !g.vertical || ((s === 1 || s === 5) && !(world.masks[d] & 1)); // nothing above it
         if (sky === 'snow' && !busy && open) snowOn(L.DIGIT_X[d] + g.cx, L.DIGIT_Y + g.cy + hit - (g.vertical ? 23 : 5), g.vertical);
       }
@@ -693,6 +725,7 @@
     if (strike >= 0 && strike < 0.35) lightning(Math.round(scene.helper.x), L.FLOOR_Y - 34);
     if (scene && scene.name === 'cat') cat();
     if (scene && scene.name === 'ufo') saucer();
+    if (scene && scene.phase === 'pack') gleam();
     if (pixels) { darken(); rect = show; }
     if (timing) sign(); // it can be read in the dark, too
   }

@@ -458,7 +458,9 @@
   const SCENES = ['break', 'cat', 'night', 'ufo'];  // in this order, over and over
   const GAGS = ['drop', 'doze', 'dance', 'rain'];   // small ones, more often, also in turn
   const TREATS = ['beer', 'cake'];                  // on certain days, on the hour
-  const GAG_ROOM = { beer: 17, cake: 17, drop: 8, doze: 19, dance: 14, rain: 14 }; // s
+  const DIRTY = 6, MAX_DIRT = 3, WIPE_TIME = 1.1, ADMIRE = 2; // when a digit gets cleaned; per piece; s
+  const WIPES = [0, 5, 1, 6, 4, 2, 3];              // from top to bottom
+  const GAG_ROOM = { clean: 22, beer: 17, cake: 17, drop: 8, doze: 19, dance: 14, rain: 14 }; // s
   const COLON_TOP = DIGIT_Y + SEGMENTS[2].cy - 5;   // the lower dot makes a good seat
   const OUCH = 2.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, BRING = 3, TOAST = 4, TREAT = 8; // s
   const NIGHT = { flicker: 1.2, search: 3, kick: 3.3, relight: 2.2, room: 14 }; // s
@@ -490,7 +492,8 @@
   }
 
   function createSurprises(seed) {
-    const s = { seed: seed % 65536, wait: 0, last: '', gagWait: 0, lastGag: '', treat: '', birthday: false, names: '', wanted: '' };
+    const s = { seed: seed % 65536, wait: 0, last: '', gagWait: 0, lastGag: '', treat: '', birthday: false, names: '', wanted: '',
+                dirt: new Array(28).fill(0) }; // 0-3 for every piece, digit * 7 + segment
     s.wait = pause(s);
     s.last = SCENES[Math.floor(random(s) * SCENES.length)];
     s.gagWait = gagPause(s);
@@ -529,10 +532,43 @@
     return w;
   }
 
+  // --- Dirt: pieces that stay on the wall for long get dirty; one that is swapped is clean. ---
+  function stepDirt(world, rest) {
+    const s = world.surprises;
+    if (world.tick % TICKS) return;
+    for (let i = 0; i < 28; i++) if (!(world.masks[Math.floor(i / 7)] >> i % 7 & 1)) s.dirt[i] = 0;
+    if (rest || world.tick % (4 * MINUTE)) return;
+    const i = Math.floor(random(s) * 28);
+    if (world.masks[Math.floor(i / 7)] >> i % 7 & 1) s.dirt[i] = Math.min(MAX_DIRT, s.dirt[i] + 1);
+  }
+  function dirtiest(world) { // { digit, sum }
+    const best = { digit: 1, sum: 0 };
+    for (let d = 0; d < 4; d++) {
+      let sum = 0;
+      for (let k = 0; k < 7; k++) sum += world.surprises.dirt[d * 7 + k];
+      if (sum > best.sum) { best.digit = d; best.sum = sum; }
+    }
+    return best;
+  }
+  function nextWipe(world, digit) { // segment, or -1 if all are clean
+    const k = WIPES.findIndex(s => world.surprises.dirt[digit * 7 + s] && world.masks[digit] >> s & 1);
+    return k < 0 ? -1 : WIPES[k];
+  }
+
   function startGag(world, name) {
     const side = random(world.surprises) < 0.5 ? -1 : 1;
     const s = world.scene = { name, side, phase: '', timer: 0, helper: null, fromX: 0, fromY: 0 };
-    if (TREATS.includes(name)) {
+    if (name === 'clean') {
+      const { digit, sum } = dirtiest(world), dirt = world.surprises.dirt;
+      if (sum < DIRTY) for (let k = 0; k < 7; k++) // asked for: then there has to be something to do
+        if (world.masks[digit] >> k & 1) dirt[digit * 7 + k] = Math.max(dirt[digit * 7 + k], 1 + k % 3);
+      s.digit = digit;
+      s.side = digit < 2 ? -1 : 1;
+      s.spot = nextWipe(world, digit);
+      s.phase = 'come';
+      s.helper = addHelper(world, 'cleaner', s.side, DIGIT_X[digit] + 27);
+      s.helper.hasLadder = true;
+    } else if (TREATS.includes(name)) {
       s.phase = 'bring';
       [142, 118, 188, 210].forEach((x, i) => { // the first one pushes the trolley
         const w = addHelper(world, 'guest', x < 160 ? -1 : 1, x);
@@ -561,7 +597,7 @@
 
   function endGag(world) {
     for (const w of world.workers) {
-      if (['porter', 'dozer', 'dancer', 'walker', 'guest'].includes(w.role)) w.phase = 'leave';
+      if (['porter', 'dozer', 'dancer', 'walker', 'guest', 'cleaner'].includes(w.role)) { w.phase = 'leave'; w.ladder = 0; }
       if (w.role !== 'banger') w.hop = 0;
     }
     world.scene = null;
@@ -570,11 +606,11 @@
   function stepGag(world, busy, dt) {
     const s = world.scene, w = s.helper, foreman = world.workers[0];
     const go = phase => { s.phase = phase; s.timer = 0; };
-    const jumpOff = () => { w.phase = 'shift'; w.ladder = 0; s.fromY = w.y; go('jump'); };
+    const jumpOff = () => { w.phase = 'shift'; w.ladder = 0; s.fromX = w.x; s.fromY = w.y; go('jump'); };
     const jump = (beats, height) => { const p = beats % 1; return height * 4 * p * (1 - p); };
     s.timer += dt;
     if (busy && s.phase !== 'jump') {
-      if (s.name !== 'doze' || w.y === FLOOR_Y) { endGag(world); return; }
+      if ((s.name !== 'doze' && s.name !== 'clean') || w.y === FLOOR_Y) { endGag(world); return; }
       jumpOff();
     }
     switch (s.phase) {
@@ -609,11 +645,41 @@
         break;
       case 'jump': {
         const p = Math.min(1, s.timer / 0.5);
-        w.x = 160 + s.side * 16 * p;
+        w.x = s.fromX + s.side * 16 * p;
         w.y = s.fromY + (FLOOR_Y - s.fromY) * p - 40 * p * (1 - p);
         if (p === 1) { w.y = FLOOR_Y; endGag(world); }
         break;
       }
+
+      // The cleaner puts up his ladder and wipes all dirty pieces of a digit, from top to bottom.
+      case 'come': if (w.x === w.target) go('set'); break;
+      case 'set': {
+        const full = FLOOR_Y - DIGIT_Y - SEGMENTS[s.spot].cy + 2;
+        w.ladder = approach(w.ladder, full, EXTEND * dt);
+        if (w.ladder === full) { w.phase = 'up'; go('scrub'); }
+        break;
+      }
+      case 'scrub': {
+        const y = DIGIT_Y + SEGMENTS[s.spot].cy + 12;
+        if (w.y !== y) { w.y = approach(w.y, y, CLIMB * dt); w.timer = 0; break; }
+        w.phase = 'work';
+        w.dir = SEGMENTS[s.spot].cx < 27 ? -1 : 1;
+        w.timer += dt;
+        if (w.timer < WIPE_TIME) break;
+        world.surprises.dirt[s.digit * 7 + s.spot] = 0;
+        w.timer = 0;
+        w.phase = 'down';
+        s.spot = nextWipe(world, s.digit);
+        if (s.spot < 0) go('pack');
+        break;
+      }
+      case 'pack':
+        w.y = approach(w.y, FLOOR_Y, CLIMB * dt);
+        if (w.y !== FLOOR_Y) break;
+        w.phase = 'shift';
+        w.ladder = approach(w.ladder, 0, EXTEND * dt);
+        if (w.ladder === 0 && s.timer >= ADMIRE) endGag(world); // a look at the sparkling digit
+        break;
 
       // The colon turns into a disco light.
       case 'gather': if (s.timer >= 2) go('dance'); break;
@@ -690,11 +756,13 @@
       if (s.birthday && hour >= 8 && hour <= 20) s.treat = 'cake';
       else if (world.weekday === 5 && hour >= 16 && hour <= 18) s.treat = 'beer';
     }
+    stepDirt(world, rest);
+    const dirty = !rest && dirtiest(world).sum >= DIRTY;
     const due = s.wait < 0 || (s.wait === 0 && !rest); // below 0: asked for, even at night
-    if (!due && s.gagWait > 0 && !s.wanted && !s.treat) return;
+    if (!due && s.gagWait > 0 && !s.wanted && !s.treat && !dirty) return;
     const next = (list, last) => list[(list.indexOf(last) + 1) % list.length];
     if (s.lastGag === 'dance' && isWet(world)) s.lastGag = 'rain'; // no shower gag in real rain
-    const name = s.wanted || s.treat || (due ? next(SCENES, s.last) : rest ? 'doze' : next(GAGS, s.lastGag));
+    const name = s.wanted || s.treat || (dirty ? 'clean' : due ? next(SCENES, s.last) : rest ? 'doze' : next(GAGS, s.lastGag));
     if (!canPlay(world, name)) return;
     startScene(world, name);
     s.wanted = '';
@@ -702,7 +770,7 @@
     else if (GAGS.includes(name)) {
       if (!rest) s.lastGag = name;
       s.gagWait = gagPause(s);
-    } else {
+    } else if (name !== 'clean') {
       s.last = name;
       s.wait = pause(s);
     }
@@ -1034,8 +1102,8 @@
       else if (w.role === 'banger') stepBanger(world, w, dt);
       else if (w.role === 'porter' || w.role === 'dancer' || w.role === 'walker' || w.role === 'guest') {
         if (walkTo(w, w.target, w.role === 'porter' ? dt : dt * 1.6) && w.role !== 'porter') w.dir = -w.side;
-      } else if (w.role === 'dozer') {
-        if (w.phase === 'up') w.moving = true;
+      } else if (w.role === 'dozer' || w.role === 'cleaner') {
+        if (w.phase === 'up' || w.phase === 'down') w.moving = true;
         else if (w.y === FLOOR_Y) walkTo(w, w.target, dt);
       }
       else if (w.role === 'sleeper') { if (walkTo(w, w.target, dt * 0.5)) w.dir = w.target < 160 ? 1 : -1; }
@@ -1055,7 +1123,7 @@
       case 'cat': stepCat(world, dt); break;
       case 'night': stepNight(world, busy, dt); break;
       case 'ufo': stepUfo(world, busy, job, ticksLeft, dt); break;
-      case 'beer': case 'cake': case 'drop': case 'doze': case 'dance': case 'rain': stepGag(world, busy, dt); break;
+      case 'clean': case 'beer': case 'cake': case 'drop': case 'doze': case 'dance': case 'rain': stepGag(world, busy, dt); break;
     }
     world.workers = world.workers.filter(w =>
       !(w.phase === 'leave' && (w.x <= -OFFSCREEN || w.x >= SCREEN_W + OFFSCREEN)) &&

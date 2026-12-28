@@ -66,6 +66,11 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 - From 22:00 to 6:00 the crew wears nightcaps and slippers, and the foreman whispers `PST!` while they work.
 - The big surprises wait until morning, and the only gag is the nap. The BOOT button still plays a surprise at any time.
 
+## Cleaning
+
+- Pieces that stay on the wall for long get dirty, mostly those of the hours; a swapped piece is clean again.
+- When a digit is dirty enough, a cleaner comes with ladder, bucket and sponge and wipes every dirty piece, until the digit sparkles. At night nothing gets dirty and nobody cleans.
+
 ## Special days
 
 - **Friday:** a crate of beer at 16, 17 and 18 o'clock, with `FEIERABEND!` in place of the date.

@@ -25,6 +25,7 @@ static void addScene(const World& w) {
   add(w.surprises->wait);
   add(w.surprises->gagWait);
   add(static_cast<int>(w.surprises->treat));
+  for (auto& digit : w.surprises->dirt) for (int dirt : digit) add(dirt);
   add(static_cast<int>(s.kind));
   if (s.kind == SceneKind::None) return;
   add(static_cast<int>(s.phase));
@@ -32,7 +33,11 @@ static void addScene(const World& w) {
   if (s.kind == SceneKind::Break) { fixed(s.beam); return; }
   add(s.helper != nullptr);
   if (s.kind == SceneKind::Night) return;
-  if (s.kind >= SceneKind::Drop) { add(s.side + 1); return; }
+  if (s.kind >= SceneKind::Drop) {
+    add(s.side + 1);
+    if (s.kind == SceneKind::Clean) { add(s.digit); add(s.spot + 1); }
+    return;
+  }
   if (s.kind == SceneKind::Ufo) {
     for (double v : {s.x, s.y, w.workers.front().dizzy}) fixed(v);
     add(w.workers.front().hidden);
@@ -64,13 +69,13 @@ int main(int, char** argv) {
   }
   int frames = 0;
   if (!strcmp(argv[1], "surprises")) {
-    for (int i = 0; i < 48; i++) {
+    for (int i = 0; i < 55; i++) {
       World w;
       Surprises surprises;
       Alarm alarm;
       resetWorld(w, (i * 577 % 1440) * 60 + 1);
       startSurprises(surprises, i * 7919);
-      surprises.wanted = static_cast<SceneKind>(i % 10 + 1);
+      surprises.wanted = static_cast<SceneKind>(i % 11 + 1);
       w.surprises = &surprises;
       for (int k = 0; k < 5400; k++) {
         if (i % 5 == 4 && k == 100 + i * 20) {
