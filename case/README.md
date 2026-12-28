@@ -16,6 +16,15 @@ in print orientation, and `build.sh` exports them again after a change.
 
 PLA, 0.2 mm layers, no supports.
 
+### With five colours
+
+Orange, yellow, skin, blue and black are enough:
+
+- Print the boots (still with 100 % infill) and the moustache in black instead of brown.
+- Leave out `eyes` and `pupils` and glue on googly eyes, or print the eyes in any light colour and paint them.
+
+Every part has a single colour, so no multi-colour printer is needed.
+
 You also need: 4 screws M3 x 16 (not longer), super glue, rubber feet for the soles and, for the alarm,
 an 8 ohm speaker, 40 mm round and at most 12 mm deep, with a 1.25 mm 2-pin plug.
 
