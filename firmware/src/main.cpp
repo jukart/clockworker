@@ -231,6 +231,10 @@ static void pressButton(Button b, bool fast) {
       page = typingName ? Page::Birthday : Page::Weather;
       return;
     }
+    case Button::Cleanliness:
+      surprises.cleanliness = (surprises.cleanliness + 1) % 4;
+      prefs.putInt("cleanliness", surprises.cleanliness);
+      return;
     case Button::OpenTimer: page = Page::Timer; return;
     case Button::TimerStart:
       if (timer.state == TimerState::Idle) {
@@ -474,6 +478,7 @@ void setup() {
 
   startWeather();
   startSurprises(surprises, esp_random());
+  surprises.cleanliness = constrain(prefs.getInt("cleanliness", surprises.cleanliness), 0, 3);
 
   snprintf(hotspotPassword, sizeof hotspotPassword, "%08lu", static_cast<unsigned long>(esp_random() % 100000000));
   wifi.setDebugOutput(false);  // it would print the Wi-Fi password
@@ -536,7 +541,7 @@ void loop() {
     percent = light.night + static_cast<int>((light.day - light.night) * wakeLevel(world));
   setLight(percent);
 
-  if (page == Page::Menu) drawMenuPage(alarmClock, timer, light, wifiInfo(), weather, birthdays, pressed);
+  if (page == Page::Menu) drawMenuPage(alarmClock, timer, light, wifiInfo(), weather, birthdays, surprises.cleanliness, pressed);
   else if (page == Page::Timer) drawTimerPage(timer, pressed);
   else if (page == Page::Birthdays) drawBirthdaysPage(birthdays, pressed);
   else if (page == Page::Birthday) drawBirthdayPage(draft, !birthdays[draftIndex].day, pressed);

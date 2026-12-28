@@ -111,6 +111,7 @@ struct Surprises {
   bool birthday = false;               // whoever knows the date sets both
   char names[48] = "";
   SceneKind wanted = SceneKind::None;  // to play next, instead of waiting
+  int cleanliness = 2;                 // 0 low, 1 normal, 2 high, 3 spotless: the higher, the less dirt until somebody cleans
   uint8_t dirt[4][7] = {};             // 0-3 for every piece
 };
 

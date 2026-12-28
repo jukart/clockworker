@@ -28,6 +28,7 @@ enum class Button : uint8_t {
   StartSetup, CancelSetup,
   OpenWeather, ChangeTown, KeyCancel, KeyErase, KeyOk,
   OpenTimer, TimerDown, TimerUp, Timer3, Timer5, Timer10, Timer15, Timer30, TimerStart,
+  Cleanliness,
   OpenBirthdays, Birthday1, Birthday2, Birthday3,
   BirthName, BirthDayDown, BirthDayUp, BirthMonthDown, BirthMonthUp, BirthDelete, BirthSave,
 };
@@ -44,7 +45,7 @@ struct WeatherInfo {
 };
 void drawTimerPage(const Timer& timer, Button pressed);
 void drawMenuPage(const Alarm& alarm, const Timer& timer, const Light& light, const WifiInfo& network, const WeatherInfo& weather,
-                  const Birthday* birthdays, Button pressed);
+                  const Birthday* birthdays, int cleanliness, Button pressed);
 void drawBirthdaysPage(const Birthday* birthdays, Button pressed);
 void drawBirthdayPage(const Birthday& birthday, bool isNew, Button pressed);
 void drawWeatherPage(const WeatherInfo& weather, Button pressed);

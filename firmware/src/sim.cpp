@@ -350,7 +350,8 @@ Worker* addHelper(World& world, Role role, int side, double target) {
 }
 
 // --- Dirt: pieces that stay on the wall for long get dirty; one that is swapped is clean. ---
-constexpr int DIRTY = 6, MAX_DIRT = 3;  // when a digit gets cleaned; per piece
+constexpr int DIRTY[4] = {9, 6, 3, 2};  // a digit gets cleaned from this on, by Surprises::cleanliness
+constexpr int MAX_DIRT = 3;             // per piece
 constexpr double WIPE_TIME = 1.1, ADMIRE = 2;  // s
 
 void stepDirt(World& world, bool rest) {
@@ -358,7 +359,7 @@ void stepDirt(World& world, bool rest) {
   if (world.tick % TICKS) return;
   for (int i = 0; i < 28; i++)
     if (!(world.masks[i / 7] >> i % 7 & 1)) s.dirt[i / 7][i % 7] = 0;
-  if (rest || world.tick % (4 * MINUTE)) return;
+  if (rest || world.tick % (2 * MINUTE)) return;
   const int i = static_cast<int>(random01(s.seed) * 28);
   uint8_t& dirt = s.dirt[i / 7][i % 7];
   if (world.masks[i / 7] >> i % 7 & 1 && dirt < MAX_DIRT) dirt++;
@@ -387,7 +388,7 @@ void startGag(World& world) {
   Scene& s = world.scene;
   s.side = random01(world.surprises->seed) < 0.5 ? -1 : 1;
   if (s.kind == SceneKind::Clean) {
-    const bool enough = dirtiest(world, s.digit) >= DIRTY;
+    const bool enough = dirtiest(world, s.digit) >= 6;
     uint8_t* dirt = world.surprises->dirt[s.digit];
     for (int k = 0; k < 7 && !enough; k++)  // asked for: then there has to be something to do
       if (world.masks[s.digit] >> k & 1) dirt[k] = std::max<uint8_t>(dirt[k], 1 + k % 3);
@@ -479,14 +480,14 @@ void stepSurprises(World& world, int longest, int ticksLeft) {
   }
   stepDirt(world, rest);
   int digit;
-  const bool dirty = !rest && dirtiest(world, digit) >= DIRTY;
+  const bool dirty = !rest && dirtiest(world, digit) >= DIRTY[s.cleanliness];
   const bool due = s.wait < 0 || (s.wait == 0 && !rest);
   if (!due && s.gagWait > 0 && s.wanted == SceneKind::None && s.treat == SceneKind::None && !dirty) return;
   if (s.lastGag == SceneKind::Dance && world.weather.kind >= WeatherKind::Rain) s.lastGag = SceneKind::Rain;  // no shower gag in real rain
   const SceneKind kind = s.wanted != SceneKind::None ? s.wanted
                          : s.treat != SceneKind::None ? s.treat
-                         : dirty ? SceneKind::Clean
                          : due  ? static_cast<SceneKind>(static_cast<int>(s.last) % 4 + 1)
+                         : s.gagWait > 0 ? SceneKind::Clean  // comes last: only when nothing else is due
                          : rest ? SceneKind::Doze
                                 : static_cast<SceneKind>(static_cast<int>(s.lastGag) % 4 + 5);
   if (!canPlay(world, kind, longest, ticksLeft)) return;

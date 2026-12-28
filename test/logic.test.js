@@ -435,7 +435,40 @@ test('pieces get dirty with time and a cleaner wipes them', t => {
       assert.ok(n === 0 || w.masks[Math.floor(i / 7)] >> i % 7 & 1, 'dirt without a piece');
     });
   }
-  assert.ok(most <= 3 && perDigit[0] + perDigit[1] > 14, `cleanings: ${perDigit}`);
-  assert.equal(perDigit[3], 0); // swapped too often to get dirty
+  assert.ok(most <= 3 && perDigit[0] + perDigit[1] > 70, `cleanings: ${perDigit}`);
+  assert.ok(perDigit[3] < perDigit[0] / 4); // swapped too often to get dirty
   t.diagnostic(`cleanings in a week, per digit: ${perDigit}`);
+});
+
+test('the cleaner the site has to be, the earlier somebody cleans', t => {
+  const measure = cleanliness => {
+    const w = worldWithSurprises(8 * 3600, 5);
+    w.surprises.cleanliness = cleanliness;
+    let n = 0, dirt = 0, last = null;
+    for (let k = 0; k < 2 * 1440 * MINUTE; k++) {
+      L.step(w);
+      if (w.scene && w.scene !== last && w.scene.name === 'clean') n++;
+      last = w.scene;
+      if (k % MINUTE === 0) dirt += w.surprises.dirt.reduce((a, b) => a + b) / 2880;
+    }
+    return { n, dirt };
+  };
+  const levels = [0, 1, 2, 3].map(measure);
+  for (let i = 1; i < 4; i++) assert.ok(levels[i].n > levels[i - 1].n * 1.4 && levels[i].dirt < levels[i - 1].dirt * 0.8, `level ${i}`);
+  t.diagnostic(`cleanings in two days, dirt on average: ${levels.map(l => `${l.n} (${l.dirt.toFixed(1)})`).join(', ')}`);
+});
+
+test('gags and surprises come before the cleaning', () => {
+  const first = change => {
+    const w = worldWithSurprises(8 * 3600 + 60, 5);
+    w.surprises.cleanliness = 3;
+    w.surprises.wait = w.surprises.gagWait = 1e6;
+    w.surprises.dirt.fill(3);
+    change(w.surprises);
+    for (let k = 0; k < 10 * MINUTE; k++) { L.step(w); if (w.scene) return w.scene.name; }
+  };
+  assert.equal(first(() => {}), 'clean');
+  assert.notEqual(first(s => { s.gagWait = 1; }), 'clean');
+  assert.notEqual(first(s => { s.wait = 1; }), 'clean');
+  assert.equal(first(s => { s.treat = 'cake'; }), 'cake');
 });

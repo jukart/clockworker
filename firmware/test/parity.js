@@ -68,6 +68,8 @@ if (mode === 'day') { // state of every worker at every tick
     const w = L.createWorld((i * 577 % 1440) * 60 + 1);
     w.surprises = L.createSurprises(i * 7919);
     w.surprises.wanted = SCENE_NAMES[i % 11];
+    w.surprises.cleanliness = i % 4;
+    w.surprises.dirt[i % 28] = 3;
     for (let k = 0; k < 5400; k++) {
       if (i % 5 === 4 && k === 100 + i * 20) {
         w.alarm = L.createAlarm(0, false);

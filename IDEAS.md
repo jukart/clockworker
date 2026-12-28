@@ -70,6 +70,8 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 
 - Pieces that stay on the wall for long get dirty, mostly those of the hours; a swapped piece is clean again.
 - When a digit is dirty enough, a cleaner comes with ladder, bucket and sponge and wipes every dirty piece, until the digit sparkles. At night nothing gets dirty and nobody cleans.
+- The cleanliness can be set, that is how much dirt is allowed before somebody cleans: low (about 9 cleanings a day), normal (20), high (60) or spotless (110).
+- Gags and surprises always come before the cleaning.
 
 ## Special days
 
@@ -83,7 +85,7 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 
 ## Only on the board (ESP32-2432S028R)
 
-- **Settings on the touchscreen:** alarm (WECKER), timer (TIMER), brightness (HELLIGKEIT), weather (WETTER), birthdays (GEBURTSTAGE) and Wi-Fi (WLAN), with a keyboard for the town and the names.
+- **Settings on the touchscreen:** alarm (WECKER), timer (TIMER), brightness (HELLIGKEIT), weather (WETTER), birthdays (GEBURTSTAGE), Wi-Fi (WLAN) and cleanliness (SAUBERKEIT), with a keyboard for the town and the names.
 - **Automatic dimming** with the light sensor. Day and night brightness and the darkness limit are adjustable.
 - **Time from the internet**, including summer time.
 - **Wi-Fi setup by phone.** When changing networks, the old one is kept if the new one does not connect.

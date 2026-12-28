@@ -76,6 +76,8 @@ int main(int, char** argv) {
       resetWorld(w, (i * 577 % 1440) * 60 + 1);
       startSurprises(surprises, i * 7919);
       surprises.wanted = static_cast<SceneKind>(i % 11 + 1);
+      surprises.cleanliness = i % 4;
+      surprises.dirt[i % 28 / 7][i % 7] = 3;
       w.surprises = &surprises;
       for (int k = 0; k < 5400; k++) {
         if (i % 5 == 4 && k == 100 + i * 20) {

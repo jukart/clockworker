@@ -818,7 +818,7 @@ const Area AREAS[] = {
     {Page::Keyboard, Button::KeyOk, 216, 200, 100, 36, "OK"},
     {Page::Wifi, Button::StartSetup, 20, 142, 280, 42, "NEU EINRICHTEN"}, {Page::Wifi, Button::Done, 95, 194, 130, 38, "FERTIG"},
     {Page::WifiSetup, Button::CancelSetup, 95, 194, 130, 38, "ABBRECHEN"},
-    {Page::Menu, Button::Done, 95, 201, 130, 34, "FERTIG"},
+    {Page::Menu, Button::Cleanliness, 8, 202, 148, 34, "SAUBERKEIT"},{Page::Menu, Button::Done, 164, 202, 148, 34, "FERTIG"},
     {Page::Alarm, Button::HourUp, 40, 40, 88, 38, "+"},     {Page::Alarm, Button::MinuteUp, 184, 40, 88, 38, "+"},
     {Page::Alarm, Button::HourDown, 40, 146, 88, 38, "-"},  {Page::Alarm, Button::MinuteDown, 184, 146, 88, 38, "-"},
     {Page::Alarm, Button::Toggle, 20, 194, 62, 38, ""},     {Page::Alarm, Button::Days, 92, 194, 110, 38, ""},
@@ -982,7 +982,7 @@ void drawTimerPage(const Timer& timer, Button pressed) {
 }
 
 void drawMenuPage(const Alarm& alarm, const Timer& timer, const Light& light, const WifiInfo& network, const WeatherInfo& weather,
-                  const Birthday* birthdays, Button pressed) {
+                  const Birthday* birthdays, int cleanliness, Button pressed) {
   rect(0, 0, SCREEN_W, SCREEN_H, Wall);
   centred("EINSTELLUNGEN", 7, Pale, 2);
   for (const Area& a : AREAS) {
@@ -994,6 +994,13 @@ void drawMenuPage(const Alarm& alarm, const Timer& timer, const Light& light, co
     }
     // Tile: name, icon and current setting
     rect(a.x, a.y, a.w, a.h, on ? Sky : Floor);
+    if (a.button == Button::Cleanliness) {  // no page of its own, a tap changes it
+      static const char* const LEVELS[] = {"GERING", "NORMAL", "HOCH", "BLITZBLANK"};
+      const char* level = LEVELS[cleanliness];
+      text(a.label, a.x + 9, a.y + 4, on ? Black : Pale, 2);
+      text(level, a.x + a.w - 9 - textWidth(level), a.y + 23, on ? Black : Yellow);
+      continue;
+    }
     char s[40];
     const int cx = a.x + 18, cy = a.y + 38;
     if (a.button == Button::OpenAlarm) {

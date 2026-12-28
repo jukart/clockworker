@@ -25,7 +25,7 @@ the old network stays stored until the new one works. Holding the BOOT button fo
 - During the 5 minutes before the alarm, a dimmed screen slowly gets brighter.
 - Every one to three hours there is a small surprise: a lunch break on a steel beam, a cat, a power cut or a UFO. Small gags come every 20 to 40 minutes. From 22:00 to 6:00 is night rest: nightcaps and slippers, no big surprises, and napping is the only gag.
 - Fridays at 16, 17 and 18 o'clock there is beer; in December there are Santa hats, and a tree from the 17th to the 26th. On birthdays there is a cake every hour from 8 to 20 o'clock.
-- Pieces that hang for long get dirty; now and then a cleaner comes to wipe them.
+- Pieces that hang for long get dirty; now and then a cleaner comes to wipe them. Tap SAUBERKEIT in the menu for how early: GERING, NORMAL, HOCH or BLITZBLANK.
 - For all of these the digits still finish on time. A short press on BOOT plays the next surprise (not the gags) in the next quiet moment, usually within a minute.
 - Alarm sound needs an 8 ohm speaker on the SPEAK connector.
 - The screen dims in a dark room. Until the light sensor has noticed darkness once, it dims from 22:00 to 6:00.

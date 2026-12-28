@@ -57,6 +57,7 @@
   <button type="button" data-scene="dance">Dance</button>
   <button type="button" data-scene="rain">Rain</button>
   <button type="button" data-scene="clean">Cleaning</button>
+  <label>Cleanliness <select id="cleanliness"><option value="0">low</option><option value="1">normal</option><option value="2" selected>high</option><option value="3">spotless</option></select></label>
 </form>
 <form id="days">
   <span>Special days:</span>
@@ -124,6 +125,15 @@
   };
 
   const surprises = Clockworker.createSurprises(Date.now()); // about every one to three hours
+  try { // how much dirt is allowed before somebody cleans
+    const stored = localStorage.getItem('clockworker-cleanliness');
+    if (['0', '1', '2', '3'].includes(stored)) $('cleanliness').value = stored;
+  } catch { /* high */ }
+  surprises.cleanliness = Number($('cleanliness').value);
+  $('cleanliness').onchange = () => {
+    surprises.cleanliness = Number($('cleanliness').value);
+    try { localStorage.setItem('clockworker-cleanliness', surprises.cleanliness); } catch { /* not saved */ }
+  };
 
   // Weather: the town goes to Open-Meteo to find its position, then only the position is sent.
   let town = '', realWeather = null, weatherAt = 0, lookup = 0;

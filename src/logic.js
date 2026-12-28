@@ -458,7 +458,7 @@
   const SCENES = ['break', 'cat', 'night', 'ufo'];  // in this order, over and over
   const GAGS = ['drop', 'doze', 'dance', 'rain'];   // small ones, more often, also in turn
   const TREATS = ['beer', 'cake'];                  // on certain days, on the hour
-  const DIRTY = 6, MAX_DIRT = 3, WIPE_TIME = 1.1, ADMIRE = 2; // when a digit gets cleaned; per piece; s
+  const DIRTY = [9, 6, 3, 2], MAX_DIRT = 3, WIPE_TIME = 1.1, ADMIRE = 2; // a digit gets cleaned from this on, by surprises.cleanliness; per piece; s
   const WIPES = [0, 5, 1, 6, 4, 2, 3];              // from top to bottom
   const GAG_ROOM = { clean: 22, beer: 17, cake: 17, drop: 8, doze: 19, dance: 14, rain: 14 }; // s
   const COLON_TOP = DIGIT_Y + SEGMENTS[2].cy - 5;   // the lower dot makes a good seat
@@ -493,6 +493,7 @@
 
   function createSurprises(seed) {
     const s = { seed: seed % 65536, wait: 0, last: '', gagWait: 0, lastGag: '', treat: '', birthday: false, names: '', wanted: '',
+                cleanliness: 2, // 0 low, 1 normal, 2 high, 3 spotless: the higher, the less dirt until somebody cleans
                 dirt: new Array(28).fill(0) }; // 0-3 for every piece, digit * 7 + segment
     s.wait = pause(s);
     s.last = SCENES[Math.floor(random(s) * SCENES.length)];
@@ -537,7 +538,7 @@
     const s = world.surprises;
     if (world.tick % TICKS) return;
     for (let i = 0; i < 28; i++) if (!(world.masks[Math.floor(i / 7)] >> i % 7 & 1)) s.dirt[i] = 0;
-    if (rest || world.tick % (4 * MINUTE)) return;
+    if (rest || world.tick % (2 * MINUTE)) return;
     const i = Math.floor(random(s) * 28);
     if (world.masks[Math.floor(i / 7)] >> i % 7 & 1) s.dirt[i] = Math.min(MAX_DIRT, s.dirt[i] + 1);
   }
@@ -560,7 +561,7 @@
     const s = world.scene = { name, side, phase: '', timer: 0, helper: null, fromX: 0, fromY: 0 };
     if (name === 'clean') {
       const { digit, sum } = dirtiest(world), dirt = world.surprises.dirt;
-      if (sum < DIRTY) for (let k = 0; k < 7; k++) // asked for: then there has to be something to do
+      if (sum < 6) for (let k = 0; k < 7; k++) // asked for: then there has to be something to do
         if (world.masks[digit] >> k & 1) dirt[digit * 7 + k] = Math.max(dirt[digit * 7 + k], 1 + k % 3);
       s.digit = digit;
       s.side = digit < 2 ? -1 : 1;
@@ -757,12 +758,13 @@
       else if (world.weekday === 5 && hour >= 16 && hour <= 18) s.treat = 'beer';
     }
     stepDirt(world, rest);
-    const dirty = !rest && dirtiest(world).sum >= DIRTY;
+    const dirty = !rest && dirtiest(world).sum >= DIRTY[s.cleanliness];
     const due = s.wait < 0 || (s.wait === 0 && !rest); // below 0: asked for, even at night
     if (!due && s.gagWait > 0 && !s.wanted && !s.treat && !dirty) return;
     const next = (list, last) => list[(list.indexOf(last) + 1) % list.length];
     if (s.lastGag === 'dance' && isWet(world)) s.lastGag = 'rain'; // no shower gag in real rain
-    const name = s.wanted || s.treat || (dirty ? 'clean' : due ? next(SCENES, s.last) : rest ? 'doze' : next(GAGS, s.lastGag));
+    // Cleaning comes last: only when nothing else is due
+    const name = s.wanted || s.treat || (due ? next(SCENES, s.last) : s.gagWait > 0 ? 'clean' : rest ? 'doze' : next(GAGS, s.lastGag));
     if (!canPlay(world, name)) return;
     startScene(world, name);
     s.wanted = '';
