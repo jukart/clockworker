@@ -74,7 +74,7 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 ## Special days
 
 - **Friday:** a crate of beer at 16, 17 and 18 o'clock, with `FEIERABEND!` in place of the date.
-- **December:** everybody wears a Santa hat by day, and a small decorated tree stands below the colon.
+- **December:** everybody wears a Santa hat by day, and from the 17th to the 26th a small decorated tree stands below the colon.
 - **Birthday:** a cake with candles and confetti every hour from 8 to 20 o'clock. Up to three birthdays with names, for `ALLES GUTE, ANNA!`; people who share a day are congratulated together.
 
 ## Only in the browser version

@@ -930,7 +930,7 @@ void drawClock(const World& world, int seconds, const Date& date) {
         snowOn(DIGIT_X[d] + SEGMENTS[s].cx, DIGIT_Y + SEGMENTS[s].cy + hit - (vertical ? 23 : 5), vertical);
     }
   }
-  if (december) tree(world);
+  if (december && date.day >= 17 && date.day <= 26) tree(world);
   if (scene.kind == SceneKind::Drop && scene.phase != ScenePhase::Carry) {  // the piece that got away
     const double p = scene.phase == ScenePhase::Fall ? std::min(1.0, scene.timer * 4) : 1;
     const Worker& w = *scene.helper;

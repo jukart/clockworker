@@ -712,7 +712,7 @@
         if (sky === 'snow' && !busy && open) snowOn(L.DIGIT_X[d] + g.cx, L.DIGIT_Y + g.cy + hit - (g.vertical ? 23 : 5), g.vertical);
       }
     }
-    if (december) tree();
+    if (december && date.day >= 17 && date.day <= 26) tree();
     if (scene && scene.name === 'drop' && scene.phase !== 'carry') { // the piece that got away
       const p = scene.phase === 'fall' ? Math.min(1, scene.timer * 4) : 1, w = scene.helper;
       bar(Math.round(w.x) + w.dir * Math.round(18 * p), 198 + Math.round(18 * p), false);
