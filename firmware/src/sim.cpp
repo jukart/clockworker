@@ -363,7 +363,7 @@ Worker* addHelper(World& world, Role role, int side, double target) {
 }
 
 // --- Dirt: pieces that stay on the wall for long get dirty; one that is swapped is clean. ---
-constexpr int DIRTY[4] = {9, 6, 3, 2};  // a digit gets cleaned from this on, by Surprises::cleanliness
+constexpr int DIRTY[4] = {9, 6, 3, 1};  // a digit gets cleaned from this on, by Surprises::cleanliness
 constexpr int MAX_DIRT = 3;             // per piece
 constexpr double DUST_TIME = 2.6;       // s
 constexpr uint8_t PAWS = 1, SPLAT = 3;  // how dirty the cat and the pigeon leave the top of a digit

@@ -459,7 +459,7 @@
   const SCENES = ['break', 'cat', 'night', 'ufo'];  // in this order, over and over
   const GAGS = ['drop', 'doze', 'dance', 'rain', 'pigeon']; // small ones, more often, also in turn
   const TREATS = ['beer', 'cake'];                  // on certain days, on the hour
-  const DIRTY = [9, 6, 3, 2], MAX_DIRT = 3, WIPE_TIME = 1.1, ADMIRE = 2; // a digit gets cleaned from this on, by surprises.cleanliness; per piece; s
+  const DIRTY = [9, 6, 3, 1], MAX_DIRT = 3, WIPE_TIME = 1.1, ADMIRE = 2; // a digit gets cleaned from this on, by surprises.cleanliness; per piece; s
   const WIPES = [0, 5, 1, 6, 4, 2, 3];              // from top to bottom
   const GAG_ROOM = { pigeon: 16, clean: 22, beer: 17, cake: 17, drop: 8, doze: 19, dance: 14, rain: 14 }; // s
   const DUST_TIME = 2.6, PAWS = 1, SPLAT = 3;       // s; how dirty the cat and the pigeon leave the top of a digit
