@@ -1,3 +1,3 @@
 # Clockworker
 
-- Always push to GitHub (`origin`, branch `main`) after each commit.
+- Do not commit or push until the user says so.
