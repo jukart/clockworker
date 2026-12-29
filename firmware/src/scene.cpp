@@ -247,33 +247,47 @@ int lightLevel(const Scene& s) {
   return 0;
 }
 
-bool lampLight(const World& world, int px, int py) {  // true if a helmet lamp shines there
-  if (py < FLOOR_Y - 50) return false;                // out of reach
+enum Glow : uint8_t { None = 0, Digit = 1, Lamp = 2 };  // what keeps its colour: nothing, a lit digit, everything
+
+void lampLight(const World& world, int py, uint8_t* glow) {  // where the helmet lamps shine in this row
   for (const Worker& w : world.workers) {
     if (w.inside) continue;
-    const int x = roundOf(w.x), y = roundOf(w.y), dx = (px - x) * w.dir, dy = std::abs(py - (y - 13));
-    if ((px - x) * (px - x) + (py - y + 9) * (py - y + 9) <= 130) return true;
-    if (dx >= 0 && dx * dx + dy * dy <= 3600 && dy * 8 <= dx * 3 + 16) return true;
+    const int x = roundOf(w.x), y = roundOf(w.y), up = py - y + 9, dy = std::abs(py - (y - 13));
+    for (int px = std::max(0, x - 60); px <= std::min(SCREEN_W - 1, x + 60); px++) {
+      const int dx = (px - x) * w.dir;
+      if (dx * dx + up * up <= 130 || (dx >= 0 && dx * dx + dy * dy <= 3600 && dy * 8 <= dx * 3 + 16)) glow[px] = Lamp;
+    }
   }
-  return false;
 }
 
 void darken(const World& world, int level) {  // turns the finished picture into night
   // What each colour looks like in the dark. The date and the small clock have their own light.
   static const uint8_t DARK[16] = {Black, Black, Floor, Floor, Pale, Floor, Black, Brown,
                                    Brown, Brown, Brown, Black, Brown, Floor, Black, Floor};
-  for (int y = 0; y < SCREEN_H; y++)
-    for (int x = 0; x < SCREEN_W; x++) {
-      uint8_t& two = frame[y][x >> 1];
-      const uint8_t c = x & 1 ? two & 15 : two >> 4;
-      if (y >= DIGIT_Y && y < DIGIT_Y + 107 && (c == Lit || c == Shade)) {
-        int digit = 0;
-        while (digit < 4 && !(x >= DIGIT_X[digit] - 1 && x < DIGIT_X[digit] + 56)) digit++;
-        if (digit < level && digit < 4) continue;
-      }
-      if (lampLight(world, x, y)) continue;
-      two = x & 1 ? (two & 0xf0) | DARK[c] : (two & 0x0f) | DARK[c] << 4;
+  static uint8_t both[256];  // the same for two pixels at once
+  if (!both[0x44])
+    for (int i = 0; i < 256; i++) both[i] = DARK[i >> 4] << 4 | DARK[i & 15];
+  for (int y = 0; y < SCREEN_H; y++) {
+    const bool digits = level > 0 && y >= DIGIT_Y && y < DIGIT_Y + 107;
+    if (!digits && y < FLOOR_Y - 50) {  // no light at all: quick
+      for (uint8_t& two : frame[y]) two = both[two];
+      continue;
     }
+    uint8_t glow[SCREEN_W] = {};
+    if (digits)
+      for (int d = 0; d < std::min(level, 4); d++) memset(glow + DIGIT_X[d] - 1, Digit, 57);
+    if (y >= FLOOR_Y - 50) lampLight(world, y, glow);  // out of reach further up
+    for (int x = 0; x < SCREEN_W; x += 2) {
+      uint8_t& two = frame[y][x >> 1];
+      if (!(glow[x] | glow[x + 1])) {
+        two = both[two];
+        continue;
+      }
+      const uint8_t a = two >> 4, b = two & 15, dark = both[two];
+      const auto keeps = [](uint8_t g, uint8_t c) { return g == Lamp || (g == Digit && (c == Lit || c == Shade)); };
+      two = (keeps(glow[x], a) ? a << 4 : dark & 0xf0) | (keeps(glow[x + 1], b) ? b : dark & 15);
+    }
+  }
 }
 
 void generator(const World& world, int x, int y) {  // on wheels, right of the man who pushes it

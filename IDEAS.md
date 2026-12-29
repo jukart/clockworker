@@ -7,7 +7,7 @@ Whatever gets built goes into the browser version (`src/`) and the firmware (`fi
 
 # What it can do
 
-Built and tested in the browser and in simulation. The firmware runs on the real board, where the first test is still going on, and the case has not been printed.
+Built and tested in the browser and in simulation. The firmware runs on the real board, with only the alarm sound still to be tested, and the case has not been printed.
 
 ## Clock
 
@@ -112,7 +112,7 @@ Nothing below is built yet.
 
 ## Hardware
 
-- **First test on the real board:** picture, colours, first Wi-Fi setup and loading the weather work (lowest free memory 49 KB). Still to test: touch, changing the network (also with a wrong password), alarm sound, light sensor, and whether the night shift runs smoothly.
+- **Alarm sound on the real board:** to be tested once the speaker is connected. Everything else in the first test works: picture, colours, touch, Wi-Fi, weather, light sensor and the night shift.
   - Memory: how much RAM stays free while the clock runs, above all with Wi-Fi on, while the weather is being fetched and during the Wi-Fi setup. Only 30 % is reserved at start; the rest shows up on the board only. The firmware reports it on the serial monitor (see `firmware/README.md`).
 - **Case:** measure the board before printing, then print and check the fit.
 - **Battery operation:** only talked about so far. The case has no space for a battery.
