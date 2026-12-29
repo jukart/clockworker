@@ -27,7 +27,7 @@ static void addScene(const World& w) {
   add(static_cast<int>(w.surprises->treat));
   for (auto& digit : w.surprises->dirt) for (int dirt : digit) add(dirt);
   for (int mark : w.surprises->marks) add(mark);
-  add(w.surprises->dusty);
+  add(w.surprises->dusty + 2 * w.surprises->cleaning);
   const auto& dust = w.surprises->dust;
   if (dust.timer >= 0) fixed(dust.timer); else add(-1);
   add(dust.timer >= 0 ? dust.target : 0);

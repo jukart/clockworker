@@ -119,6 +119,7 @@ struct Surprises {
   int cleanliness = 2;                 // 0 low, 1 normal, 2 high, 3 spotless: the higher, the less dirt until somebody cleans
   uint8_t dirt[4][7] = {};             // 0-3 for every piece
   uint8_t marks[4] = {};               // on the top of a digit: 0, PAWS or SPLAT; part of its dirt
+  bool cleaning = false;               // the cleaner has begun and not got through all digits yet
   bool dusty = false;                  // the next piece put on raises dust
   struct { double timer = -1; int x = 0, y = 0, target = 0; } dust;  // drifting; timer < 0 = none
 };

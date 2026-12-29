@@ -416,6 +416,19 @@ int nextWipe(const World& world, int digit) {  // segment, or -1 if all are clea
   return -1;
 }
 
+int nextDirty(const World& world, int from, int step) {  // digit, or -1
+  for (int d = from; d >= 0 && d < 4; d += step)
+    if (nextWipe(world, d) >= 0) return d;
+  return -1;
+}
+
+double cleanTime(const World& world, int digit, double x) {  // seconds for a digit, coming from x
+  const int cy = SEGMENTS[nextWipe(world, digit)].cy;
+  int spots = 0;
+  for (int dirt : world.surprises->dirt[digit]) spots += dirt > 0;
+  return std::fabs(DIGIT_X[digit] + 27 - x) / WALK + 2.0 * (139 - cy) / EXTEND + 2.0 * (125 - cy) / CLIMB + spots * WIPE_TIME + ADMIRE + 1;
+}
+
 void startGag(World& world) {
   Scene& s = world.scene;
   s.side = random01(world.surprises->seed) < 0.5 ? -1 : 1;
@@ -429,10 +442,13 @@ void startGag(World& world) {
     s.dir = -s.side;
   } else if (s.kind == SceneKind::Clean) {
     const bool enough = dirtiest(world, s.digit) > 0;
-    uint8_t* dirt = world.surprises->dirt[s.digit];
-    for (int k = 0; k < 7 && !enough; k++)  // asked for: then there has to be something to do
-      if (world.masks[s.digit] >> k & 1) dirt[k] = std::max<uint8_t>(dirt[k], 1 + k % 3);
+    for (int i = 0; i < 28 && !enough; i++) {  // asked for: then there has to be something to do
+      const int d = i / 7, k = i % 7;
+      if (world.masks[d] >> k & 1 && k % 2 == d % 2) world.surprises->dirt[d][k] = 1 + k % 3;
+    }
+    world.surprises->cleaning = true;
     s.side = s.digit < 2 ? -1 : 1;
+    s.digit = nextDirty(world, s.side < 0 ? 0 : 3, -s.side);  // from there across to the other side
     s.spot = nextWipe(world, s.digit);
     s.phase = ScenePhase::Come;
     s.helper = addHelper(world, Role::Cleaner, s.side, DIGIT_X[s.digit] + 27);
@@ -520,7 +536,9 @@ void stepSurprises(World& world, int longest, int ticksLeft) {
   }
   stepDirt(world, rest);
   int digit;
-  const bool dirty = !rest && dirtiest(world, digit) >= DIRTY[s.cleanliness];
+  const int sum = dirtiest(world, digit);
+  if (!sum) s.cleaning = false;
+  const bool dirty = !rest && (s.cleaning || sum >= DIRTY[s.cleanliness]);
   const bool due = s.wait < 0 || (s.wait == 0 && !rest);
   if (!due && s.gagWait > 0 && s.wanted == SceneKind::None && s.treat == SceneKind::None && !dirty) return;
   if (s.lastGag == SceneKind::Dance && world.weather.kind >= WeatherKind::Rain) s.lastGag = SceneKind::Rain;  // no shower gag in real rain
@@ -622,7 +640,7 @@ void stepPigeon(World& world, bool busy, double dt) {
   }
 }
 
-void stepGag(World& world, bool busy, double dt) {
+void stepGag(World& world, bool busy, int spare, double dt) {  // spare: ticks until the foreman is needed
   Scene& s = world.scene;
   Worker& w = s.helper ? *s.helper : world.workers.front();
   Worker& foreman = world.workers.front();
@@ -767,13 +785,25 @@ void stepGag(World& world, bool busy, double dt) {
       if (s.spot < 0) setPhase(s, ScenePhase::Pack);
       break;
     }
-    case ScenePhase::Pack:
+    case ScenePhase::Pack: {
       w.y = approach(w.y, FLOOR_Y, CLIMB * dt);
       if (w.y != FLOOR_Y) break;
       w.phase = Phase::Shift;
       w.ladder = approach(w.ladder, 0, EXTEND * dt);
-      if (w.ladder == 0 && s.timer >= ADMIRE) endGag(world);  // a look at the sparkling digit
+      if (w.ladder != 0) break;
+      const int next = nextDirty(world, s.digit - s.side, -s.side);
+      if (next >= 0 && spare >= cleanTime(world, next, w.x) * TICKS) {
+        s.digit = next;
+        s.spot = nextWipe(world, next);
+        w.target = DIGIT_X[next] + 27;
+        setPhase(s, ScenePhase::Come);
+      } else if (s.timer >= ADMIRE) {  // a look at the sparkling digit
+        world.surprises->cleaning = next >= 0;  // the rest in the next minute
+        w.side = s.digit < 2 ? -1 : 1;
+        endGag(world);
+      }
       break;
+    }
 
     // Beer for the weekend, or a birthday cake.
     case ScenePhase::Bring:
@@ -1426,7 +1456,7 @@ void stepWorld(World& world) {
     case SceneKind::Ufo: stepUfo(world, busy, job, ticksLeft, DT); break;
     case SceneKind::Pigeon: stepPigeon(world, busy, DT); break;
     case SceneKind::None: break;
-    default: stepGag(world, busy, DT); break;
+    default: stepGag(world, busy, ticksLeft - job.ticks - static_cast<int>(EARLY * TICKS), DT); break;
   }
   world.workers.remove_if([](const Worker& w) {
     return (w.phase == Phase::Leave && (w.x <= -OFFSCREEN || w.x >= SCREEN_W + OFFSCREEN)) ||

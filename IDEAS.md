@@ -76,8 +76,8 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 
 - Pieces that stay on the wall for long get dirty, mostly those of the hours; a swapped piece is clean again.
 - All dirt has a cause: dust that rises when a piece is put on and drifts to another one, a pigeon that leaves a blob (the foreman shakes his fist: HE!), and the paw prints of the cat.
-- When a digit is dirty enough, a cleaner comes with ladder, bucket and sponge and wipes every dirty piece, until the digit sparkles. At night nothing gets dirty and nobody cleans.
-- The cleanliness can be set, that is how much dirt is allowed before somebody cleans: low (about 9 cleanings a day), normal (20), high (60) or spotless (every single spot at once, about 290).
+- When a digit is dirty enough, a cleaner comes with ladder, bucket and sponge and wipes every dirty piece, until the digit sparkles. He goes on until all four digits are clean, in the next minute if time runs out. At night nothing gets dirty and nobody cleans.
+- The cleanliness can be set, that is how much dirt is allowed before somebody cleans: low (about 9 cleanings a day), normal (17), high (45) or spotless (every single spot at once, about 280).
 - Gags and surprises always come before the cleaning.
 
 ## Special days

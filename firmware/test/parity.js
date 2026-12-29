@@ -37,7 +37,7 @@ const SCENE_NAMES = ['break', 'cat', 'night', 'ufo', 'drop', 'doze', 'dance', 'r
 function addScene(w) {
   const s = w.scene, u = w.surprises;
   add(u.seed); add(u.wait); add(u.gagWait); add(u.treat ? 1 + SCENE_NAMES.indexOf(u.treat) : 0);
-  u.dirt.forEach(add); u.marks.forEach(add); add(+u.dusty); add(u.dust ? Math.floor(u.dust.timer * 4096) : -1); add(u.dust ? u.dust.target : 0);
+  u.dirt.forEach(add); u.marks.forEach(add); add(+u.dusty + 2 * +u.cleaning); add(u.dust ? Math.floor(u.dust.timer * 4096) : -1); add(u.dust ? u.dust.target : 0);
   add(s ? 1 + SCENE_NAMES.indexOf(s.name) : 0);
   if (!s) return;
   add(s.name === 'ufo' && s.phase === 'lower' ? 25 : SCENE_PHASES.indexOf(s.phase)); add(Math.floor(s.timer * 4096));

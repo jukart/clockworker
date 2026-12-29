@@ -181,7 +181,7 @@ test('all scenes play to the end from many different minutes', t => {
     else if (name === 'dance') assert.deepEqual(seen, ['gather', 'dance']);
     else if (name === 'rain') assert.deepEqual(seen, ['cloud', 'rain', 'clear']);
     else if (name === 'pigeon') assert.deepEqual(seen, ['glide', 'sit', 'splat', 'shoo', 'flit']);
-    else if (name === 'clean') assert.deepEqual(seen, ['come', 'set', 'scrub', 'pack']);
+    else if (name === 'clean') assert.match(seen.join(' '), /^(come set scrub pack ?)+$/);
     else if (name === 'beer' || name === 'cake') assert.deepEqual(seen, ['bring', 'toast', 'treat']);
     else if (seen.length) cat[seen.at(-2)] = (cat[seen.at(-2)] || 0) + 1;
   }
@@ -430,7 +430,7 @@ test('pieces get dirty with time and a cleaner wipes them', t => {
   for (let k = 0; k < 7 * 1440 * MINUTE; k++) {
     L.step(w);
     if (w.scene && w.scene.name === 'clean' && !last) { perDigit[w.scene.digit]++; assert.ok(!L.resting(w)); }
-    if (!w.scene && last && last.name === 'clean') assert.equal(dirt.slice(last.digit * 7, last.digit * 7 + 7).reduce((a, b) => a + b), 0);
+    if (!w.scene && last && last.name === 'clean' && !w.surprises.cleaning) assert.equal(dirt.slice(last.digit * 7, last.digit * 7 + 7).reduce((a, b) => a + b), 0);
     last = w.scene;
     if (w.tick % MINUTE === 1800) dirt.forEach((n, i) => {
       most = Math.max(most, n);
@@ -531,4 +531,20 @@ test('after the accident two medics carry him off and somebody clears up the pie
     assert.ok(!w.workers.some(x => ['porter', 'medic', 'tidier'].includes(x.role)), 'all gone');
   }
   assert.equal(sides.size, 2);
+});
+
+test('once he has begun, the cleaner gets all four digits clean', t => {
+  const waits = [];
+  for (const start of [10 * 3600 + 1, 12 * 3600 + 58 * 60 + 40, 20 * 3600 + 30]) {
+    const w = worldWithSurprises(start);
+    w.surprises.wait = w.surprises.gagWait = 1e7;
+    w.masks.forEach((m, d) => { for (let k = 0; k < 7; k++) if (m >> k & 1) w.surprises.dirt[d * 7 + k] = 1; });
+    w.surprises.cleanliness = 0;
+    w.surprises.wanted = 'clean';
+    let n = 0;
+    while (n < 10 * MINUTE && (w.scene || w.surprises.wanted || w.surprises.cleaning)) { L.step(w); n++; }
+    assert.equal(w.surprises.dirt.reduce((a, b) => a + b), 0, `still dirty: ${w.surprises.dirt}`);
+    waits.push(Math.round(n / L.TICKS));
+  }
+  t.diagnostic(`seconds until all is clean: ${waits}`);
 });
