@@ -64,6 +64,7 @@ Time zone, fallback hours and screen rotation are at the top of `src/main.cpp`.
 
 - `src/sim.*` port of `../src/logic.js`; `src/scene.*` port of `../src/render.js`
 - `src/main.cpp` everything specific to the board
+- `src/display.h` finds the display version, including the newer ST7789 with the ID 81 81 B3
 - `src/memory.h` the memory report
 - `src/weather.*` fetches the weather in the background; `src/weather_text.h` reads the answers
 - `test/weather.cpp` checks reading the answers and the umlauts

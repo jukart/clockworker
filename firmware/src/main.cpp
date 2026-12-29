@@ -1,7 +1,5 @@
 // Clockworker for the ESP32-2432S028R: display, touch, sound, Wi-Fi and time.
 #include <Arduino.h>
-#include <LovyanGFX.hpp>
-#include <LGFX_AUTODETECT.hpp>
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
@@ -9,6 +7,7 @@
 #include <sys/time.h>
 
 #include "dimmer.h"
+#include "display.h"
 #include "memory.h"
 #include "scene.h"
 #include "sim.h"
@@ -25,7 +24,7 @@ constexpr char HOTSPOT[] = "CLOCKWORKER";
 constexpr int SPEAKER_PIN = 26, LIGHT_PIN = 34, LED_PINS[] = {4, 16, 17};
 constexpr uint32_t HOLD_MS = 800, PAGE_TIMEOUT_MS = 30000, WIFI_RESET_MS = 3000, TAP_MS = 1000;
 
-static LGFX lcd;
+static Display lcd;
 static WiFiManager wifi;
 static Preferences prefs;
 static World world;
@@ -461,7 +460,7 @@ void setup() {
   }
   pinMode(BOOT_PIN, INPUT_PULLUP);
   analogSetPinAttenuation(LIGHT_PIN, ADC_0db);  // most sensitive range
-  if (!lcd.init()) Serial.println("Display not detected");
+  if (!lcd.begin()) Serial.println("Display not found");
   lcd.setRotation(ROTATION);
   prefs.begin("clockworker");
   loadLight();
