@@ -17,7 +17,7 @@
 constexpr char TIME_ZONE[] = "CET-1CEST,M3.5.0,M10.5.0/3";  // Germany, Austria, Switzerland
 constexpr char NTP_1[] = "de.pool.ntp.org", NTP_2[] = "pool.ntp.org";
 constexpr int NIGHT_FROM = 22, NIGHT_TO = 6;                // hours; used until the light sensor has seen darkness
-constexpr int ROTATION = 1;                                 // use 3 to turn the picture upside down
+constexpr int ROTATION = 3;                                 // USB on the left, as in the case; 1 turns the picture upside down
 constexpr char HOTSPOT[] = "CLOCKWORKER";
 // --------------------------------------------------------------------------
 
