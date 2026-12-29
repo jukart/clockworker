@@ -22,7 +22,7 @@ constexpr char HOTSPOT[] = "CLOCKWORKER";
 // --------------------------------------------------------------------------
 
 constexpr int SPEAKER_PIN = 26, LIGHT_PIN = 34, LED_PINS[] = {4, 16, 17};
-constexpr uint32_t HOLD_MS = 800, PAGE_TIMEOUT_MS = 30000, WIFI_RESET_MS = 3000, TAP_MS = 1000;
+constexpr uint32_t HOLD_MS = 800, PAGE_TIMEOUT_MS = 30000, WIFI_RESET_MS = 3000, WIFI_RETRY_MS = 60000, TAP_MS = 1000;
 
 static Display lcd;
 static WiFiManager wifi;
@@ -422,6 +422,13 @@ static void checkWifi() {
   wasConnected = connected;
   // After a power cut the router may start slower than we do: try again from scratch
   if (!running && millis() - offlineSince > 5000) ESP.restart();
+  // The Wi-Fi library reconnects by itself, but gives up for good after some kinds of interruption
+  if (running && millis() - offlineSince > WIFI_RETRY_MS) {
+    offlineSince = millis();
+    Serial.println("Wi-Fi: trying again");
+    WiFi.disconnect();
+    WiFi.begin();  // with the stored network
+  }
 }
 
 static void checkBootButton() {  // tap: play the next surprise; hold: forget the network
@@ -489,6 +496,9 @@ void setup() {
   wifi.setConfigPortalTimeout(180);
   wifi.setAPClientCheck(true);  // no timeout while a phone is connected
   WiFi.setAutoReconnect(true);
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) {
+    Serial.printf("[%lu s] Wi-Fi: connection lost, reason %d\n", millis() / 1000, info.wifi_sta_disconnected.reason);
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   memory::report("before Wi-Fi");
   wifi.autoConnect(HOTSPOT, hotspotPassword);
 }
