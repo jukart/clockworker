@@ -534,13 +534,25 @@ void umbrella(int x, int top, uint8_t color) {
   for (int dx : {-6, 0, 6}) rect(x + dx, top - 12, 1, 1, color);
 }
 
+// Drifts by thirds of a pixel, or slow clouds would jerk: x is in thirds, and the ends are drawn in between
+void mist(int x, int y, int w, int h) {
+  const int left = (x + 3000) / 3 - 1000, part = x - left * 3;
+  if (!part) {
+    rect(left, y, w, h, Grey);
+    return;
+  }
+  rect(left, y, 1, h, part == 1 ? Sky : Trousers);
+  rect(left + 1, y, w - 1, h, Grey);
+  rect(left + w, y, 1, h, part == 1 ? Trousers : Sky);
+}
+
 void clouds(const World& world, int y) {
-  const int drift = world.tick / 12 % 32;
+  const int drift = world.tick / 4 % 96;
+  rect(0, y, SCREEN_W, 9, Grey);
   for (int i = -1; i < 11; i++) {
-    const int x = i * 32 + drift;
-    rect(x, y, 32, 9, Grey);
-    rect(x + 4, y + 9, 22, 4, Grey);
-    rect(x + 7, y + 13, 14, 1, Trousers);
+    const int x = i * 96 + drift;
+    mist(x + 12, y + 9, 22, 4);
+    rect(roundOf(x / 3.0) + 7, y + 13, 14, 1, Trousers);
   }
 }
 
@@ -603,16 +615,16 @@ void weatherInSky(const World& world) {  // all behind the digits
     case WeatherKind::Cloudy: {
       const int heights[4] = {5, 63, 33, 58};
       for (int i = 0; i < 4; i++) {
-        const int x = (i * 97 + t / 12) % 380 - 40, y = heights[i];
-        rect(x + 8, y - 3, 10, 3, Grey);
-        rect(x + 3, y, 22, 4, Grey);
-        rect(x, y + 4, 30, 5, Grey);
-        rect(x + 2, y + 9, 26, 1, Trousers);
+        const int x = (i * 291 + t / 4) % 1140 - 120, y = heights[i];
+        mist(x + 24, y - 3, 10, 3);
+        mist(x + 9, y, 22, 4);
+        mist(x, y + 4, 30, 5);
+        rect(roundOf(x / 3.0) + 2, y + 9, 26, 1, Trousers);
       }
       break;
     }
     case WeatherKind::Fog:
-      for (int k = 0; k < 20; k++) rect((k * 97 + t / (6 + k % 3 * 3)) % 460 - 140, 100 + k * 6, 140, 2, Grey);
+      for (int k = 0; k < 20; k++) mist((k * 291 + t / (2 + k % 3)) % 1380 - 420, 100 + k * 6, 140, 2);
       break;
     case WeatherKind::Snow:
       for (int i = 0; i < 130; i++) {

@@ -470,11 +470,21 @@
     }
 
     function clouds(y) {
-      const drift = Math.floor(world.tick / 12) % 32;
+      const drift = Math.floor(world.tick / 4) % 96;
+      rect(0, y, L.SCREEN_W, 9, PAL.G);
       for (let i = -1; i < 11; i++) {
-        const x = i * 32 + drift;
-        rect(x, y, 32, 9, PAL.G); rect(x + 4, y + 9, 22, 4, PAL.G); rect(x + 7, y + 13, 14, 1, PAL.B);
+        const x = i * 96 + drift;
+        mist(x + 12, y + 9, 22, 4); rect(Math.round(x / 3) + 7, y + 13, 14, 1, PAL.B);
       }
+    }
+
+    // Drifts by thirds of a pixel, or slow clouds would jerk: x is in thirds, and the ends are drawn in between
+    function mist(x, y, w, h) {
+      const left = Math.floor(x / 3), part = x - left * 3;
+      if (!part) { rect(left, y, w, h, PAL.G); return; }
+      rect(left, y, 1, h, part === 1 ? C.ladder : PAL.B);
+      rect(left + 1, y, w - 1, h, PAL.G);
+      rect(left + w, y, 1, h, part === 1 ? PAL.B : C.ladder);
     }
 
     function shower() {
@@ -501,11 +511,11 @@
         for (let i = 0; i < 16; i++) if ((Math.floor(t / 50) + i * 3) % 7) rect(40 + i * 53 % 276, 3 + (i * i * 17 + 7) % 76, 1, 1, C.lit);
       } else if (sky === 'cloudy') {
         for (let i = 0; i < 4; i++) {
-          const x = (i * 97 + Math.floor(t / 12)) % 380 - 40, y = [5, 63, 33, 58][i];
-          rect(x + 8, y - 3, 10, 3, PAL.G); rect(x + 3, y, 22, 4, PAL.G); rect(x, y + 4, 30, 5, PAL.G); rect(x + 2, y + 9, 26, 1, PAL.B);
+          const x = (i * 291 + Math.floor(t / 4)) % 1140 - 120, y = [5, 63, 33, 58][i];
+          mist(x + 24, y - 3, 10, 3); mist(x + 9, y, 22, 4); mist(x, y + 4, 30, 5); rect(Math.round(x / 3) + 2, y + 9, 26, 1, PAL.B);
         }
       } else if (sky === 'fog') {
-        for (let k = 0; k < 20; k++) rect((k * 97 + Math.floor(t / (6 + k % 3 * 3))) % 460 - 140, 100 + k * 6, 140, 2, PAL.G);
+        for (let k = 0; k < 20; k++) mist((k * 291 + Math.floor(t / (2 + k % 3))) % 1380 - 420, 100 + k * 6, 140, 2);
       } else if (sky === 'snow') {
         for (let i = 0; i < 130; i++) {
           const size = i % 3 ? 1 : 2, sway = Math.floor(t / 20 + i) % 8 < 4 ? 0 : 1;
