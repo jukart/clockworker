@@ -21,7 +21,7 @@ constexpr int32_t HOUR = 60 * MINUTE;
 constexpr int BREAK_STAND = 84, BEAM_Y = 207, BEAM_TOP = -20;  // px
 constexpr double BREAK_WALK = 4, BREAK_CALL = 1.2, BREAK_LOWER = 4, BREAK_EAT = 12, BREAK_WARN = 1.6, BREAK_RAISE = 2.4;  // s
 constexpr int COLON_TOP = DIGIT_Y + 77 - 5;  // the lower dot makes a good seat
-constexpr double OUCH = 2.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, BRING = 3, TOAST = 4, TREAT = 8;  // s
+constexpr double OUCH = 2, BACK_OFF = 24, LOAD = 1.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, BRING = 3, TOAST = 4, TREAT = 8;  // s
 constexpr double NIGHT_FLICKER = 1.2, NIGHT_SEARCH = 3, NIGHT_KICK = 3.3, NIGHT_RELIGHT = 2.2, NIGHT_ROOM = 14;  // s
 constexpr int UFO_FAR = 24, UFO_HOVER = 65, UFO_HATCH = 78, UFO_FALL = FLOOR_Y - 40, UFO_TOW = 45;  // px, px/s
 constexpr double UFO_FLY = 2, UFO_OFF = 1.6, UFO_ROOM = 11, UFO_BACK_ROOM = 9, UFO_DIZZY = 45;  // s
@@ -330,7 +330,7 @@ double sceneRoom(SceneKind kind) {
   if (kind == SceneKind::Clean) return 22;
   if (kind == SceneKind::Pigeon) return 16;
   if (isTreat(kind)) return 17;
-  if (isGag(kind)) return kind == SceneKind::Drop ? 8 : kind == SceneKind::Doze ? 19 : 14;
+  if (isGag(kind)) return kind == SceneKind::Drop ? 12 : kind == SceneKind::Doze ? 19 : 14;
   return kind == SceneKind::Cat     ? CAT_ROOM
          : kind == SceneKind::Night ? NIGHT_ROOM
          : kind == SceneKind::Ufo   ? UFO_ROOM
@@ -551,7 +551,17 @@ void setPhase(Scene& s, ScenePhase phase) {
   s.timer = 0;
 }
 
+Worker* findRole(World& world, Role role, int digit = 0) {
+  for (Worker& w : world.workers)
+    if (w.role == role && w.digit == digit) return &w;
+  return nullptr;
+}
+
 void endGag(World& world) {
+  if (world.scene.kind == SceneKind::Drop && world.scene.phase != ScenePhase::Carry) {  // nobody leaves the piece lying around
+    Worker* tidier = findRole(world, Role::Tidier);
+    (tidier ? tidier : world.scene.helper)->holding = true;
+  }
   for (Worker& w : world.workers) {
     if (w.role >= Role::Porter) {
       w.phase = Phase::Leave;
@@ -632,10 +642,11 @@ void stepGag(World& world, bool busy, double dt) {
     jumpOff();
   }
   switch (s.phase) {
-    // A worker drops the piece he carries on his foot.
+    // A worker drops the piece he carries on his foot. Two medics take him away, another one clears up.
     case ScenePhase::Carry:
       if (w.x != w.target) break;
       w.holding = false;
+      s.x = w.x;
       setPhase(s, ScenePhase::Fall);
       break;
     case ScenePhase::Fall:
@@ -643,15 +654,39 @@ void stepGag(World& world, bool busy, double dt) {
       break;
     case ScenePhase::Ouch:
       w.hop = jumpHeight(s.timer * 3, 5);
+      w.x = w.target = s.x + s.side * BACK_OFF * std::min(1.0, s.timer / OUCH);  // on one leg, away from the piece
       if (s.timer < OUCH) break;
       w.hop = 0;
+      for (int k = 0; k < 2; k++) {  // the first one walks behind, and in front on the way back
+        Worker* medic = addHelper(world, Role::Medic, s.side, w.x + s.side * (18 - 36 * k));
+        if (!k) medic->x += s.side * 36;
+        medic->digit = k;
+      }
+      setPhase(s, ScenePhase::Hurt);
+      break;
+    case ScenePhase::Hurt: {  // sits on the ground until the stretcher is there
+      Worker* medic = findRole(world, Role::Medic, 1);
+      if (medic->x != medic->target) break;
+      medic->load = 1;
+      w.hidden = true;  // drawn with the stretcher from now on
+      addHelper(world, Role::Tidier, -s.side, s.x - s.side * 18);
+      setPhase(s, ScenePhase::Load);
+      break;
+    }
+    case ScenePhase::Load:
+      if (s.timer < LOAD) break;
+      for (Worker& m : world.workers)
+        if (m.role == Role::Medic || &m == &w) m.phase = Phase::Leave;
       setPhase(s, ScenePhase::Pick);
       break;
-    case ScenePhase::Pick:
+    case ScenePhase::Pick: {
+      Worker* tidier = findRole(world, Role::Tidier);
+      if (tidier->x != tidier->target) s.timer = 0;
       if (s.timer < 0.6) break;
-      w.holding = true;
+      tidier->side = s.side;  // after the others
       endGag(world);
       break;
+    }
 
     // One climbs onto the colon for a nap, until the foreman finds him.
     case ScenePhase::Enter:
@@ -1363,9 +1398,9 @@ void stepWorld(World& world) {
     if (w.phase == Phase::Hoist) w.y = approach(w.y, CRANE_TOP, CRANE * DT);
     else if (w.phase == Phase::Leave) walkTo(w, edgeOf(w.side), DT);
     else if (w.role == Role::Banger) stepBanger(world, w, DT);
-    else if (w.role == Role::Porter || w.role == Role::Dancer || w.role == Role::Walker || w.role == Role::Guest) {
+    else if (w.role == Role::Porter || w.role == Role::Medic || w.role == Role::Tidier || w.role == Role::Dancer || w.role == Role::Walker || w.role == Role::Guest) {
       const bool porter = w.role == Role::Porter;
-      if (walkTo(w, w.target, porter ? DT : DT * 1.6) && !porter) w.dir = -w.side;
+      if (walkTo(w, w.target, porter ? DT : w.role == Role::Medic ? DT * 1.5 : DT * 1.6) && !porter) w.dir = -w.side;
     } else if (w.role == Role::Dozer || w.role == Role::Cleaner) {
       if (w.phase == Phase::Up || w.phase == Phase::Down) w.moving = true;
       else if (w.y == FLOOR_Y) walkTo(w, w.target, DT);

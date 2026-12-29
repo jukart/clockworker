@@ -49,7 +49,7 @@ Usually one to three hours apart, taking turns in this order. They are silent, n
 
 Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 
-- **Dropped piece:** a worker drops a segment on his foot, hops around and carries it off again.
+- **Dropped piece:** a worker drops a segment on his foot and hops around. Two medics (`TATÜ`) carry him off on a stretcher, and another worker takes the segment away.
 - **Nap:** one climbs onto the colon and dozes off, until the foreman wakes him with his whistle.
 - **Dance:** the colon becomes a disco light and everyone dances for ten seconds, foreman included.
 - **Rain shower:** umbrellas pop up, and one worker gets struck by lightning and just smokes a little.

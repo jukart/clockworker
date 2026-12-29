@@ -464,11 +464,12 @@
   const TREATS = ['beer', 'cake'];                  // on certain days, on the hour
   const DIRTY = [9, 6, 3, 1], MAX_DIRT = 3, WIPE_TIME = 1.1, ADMIRE = 2; // a digit gets cleaned from this on, by surprises.cleanliness; per piece; s
   const WIPES = [0, 5, 1, 6, 4, 2, 3];              // from top to bottom
-  const GAG_ROOM = { pigeon: 16, clean: 22, beer: 17, cake: 17, drop: 8, doze: 19, dance: 14, rain: 14 }; // s
+  const EXTRAS = ['porter', 'medic', 'tidier', 'dancer', 'walker', 'guest']; // walk to their place and wait there
+  const GAG_ROOM = { pigeon: 16, clean: 22, beer: 17, cake: 17, drop: 12, doze: 19, dance: 14, rain: 14 }; // s
   const DUST_TIME = 2.6, PAWS = 1, SPLAT = 3;       // s; how dirty the cat and the pigeon leave the top of a digit
   const PIGEON = { fly: 1.8, sit: 2.4, splat: 1, shoo: 1.4, flit: 1.4, high: 50 }; // s; px
   const COLON_TOP = DIGIT_Y + SEGMENTS[2].cy - 5;   // the lower dot makes a good seat
-  const OUCH = 2.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, BRING = 3, TOAST = 4, TREAT = 8; // s
+  const OUCH = 2, BACK_OFF = 24, LOAD = 1.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, BRING = 3, TOAST = 4, TREAT = 8; // s
   const NIGHT = { flicker: 1.2, search: 3, kick: 3.3, relight: 2.2, room: 14 }; // s
   const UFO = { far: 24, hover: 65, hatch: 78, fall: FLOOR_Y - 40, tow: 45,     // px, px/s
                 fly: 2, off: 1.6, room: 11, backRoom: 9, dizzy: 45 };           // s
@@ -629,8 +630,11 @@
   }
 
   function endGag(world) {
+    const s = world.scene;
+    if (s.name === 'drop' && s.phase !== 'carry') // nobody leaves the piece lying around
+      (world.workers.find(w => w.role === 'tidier') || s.helper).holding = true;
     for (const w of world.workers) {
-      if (['porter', 'dozer', 'dancer', 'walker', 'guest', 'cleaner'].includes(w.role)) { w.phase = 'leave'; w.ladder = 0; }
+      if (['porter', 'medic', 'tidier', 'dozer', 'dancer', 'walker', 'guest', 'cleaner'].includes(w.role)) { w.phase = 'leave'; w.ladder = 0; }
       if (w.role !== 'banger') w.hop = 0;
     }
     world.scene = null;
@@ -684,14 +688,43 @@
       jumpOff();
     }
     switch (s.phase) {
-      // A worker drops the piece he carries on his foot.
-      case 'carry': if (w.x === w.target) { w.holding = false; go('fall'); } break;
+      // A worker drops the piece he carries on his foot. Two medics take him away, another one clears up.
+      case 'carry': if (w.x === w.target) { w.holding = false; s.x = w.x; go('fall'); } break;
       case 'fall': if (s.timer >= 0.25) go('ouch'); break;
       case 'ouch':
         w.hop = jump(s.timer * 3, 5);
-        if (s.timer >= OUCH) { w.hop = 0; go('pick'); }
+        w.x = w.target = s.x + s.side * BACK_OFF * Math.min(1, s.timer / OUCH); // on one leg, away from the piece
+        if (s.timer < OUCH) break;
+        w.hop = 0;
+        for (const k of [0, 1]) { // the first one walks behind, and in front on the way back
+          const medic = addHelper(world, 'medic', s.side, w.x + s.side * (18 - 36 * k));
+          if (!k) medic.x += s.side * 36;
+          medic.digit = k;
+        }
+        go('hurt');
         break;
-      case 'pick': if (s.timer >= 0.6) { w.holding = true; endGag(world); } break;
+      case 'hurt': { // sits on the ground until the stretcher is there
+        const medic = world.workers.find(m => m.role === 'medic' && m.digit === 1);
+        if (medic.x !== medic.target) break;
+        medic.load = 1;
+        w.hidden = true; // drawn with the stretcher from now on
+        addHelper(world, 'tidier', -s.side, s.x - s.side * 18);
+        go('load');
+        break;
+      }
+      case 'load':
+        if (s.timer < LOAD) break;
+        for (const m of world.workers) if (m.role === 'medic' || m === w) m.phase = 'leave';
+        go('pick');
+        break;
+      case 'pick': {
+        const tidier = world.workers.find(m => m.role === 'tidier');
+        if (tidier.x !== tidier.target) s.timer = 0;
+        if (s.timer < 0.6) break;
+        tidier.side = s.side; // after the others
+        endGag(world);
+        break;
+      }
 
       // One climbs onto the colon for a nap, until the foreman finds him.
       case 'enter': if (w.x === w.target) go('ladder'); break;
@@ -1195,8 +1228,8 @@
       if (w.phase === 'hoist') w.y = approach(w.y, CRANE_TOP, CRANE * dt);
       else if (w.phase === 'leave') walkTo(w, w.side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN, dt);
       else if (w.role === 'banger') stepBanger(world, w, dt);
-      else if (w.role === 'porter' || w.role === 'dancer' || w.role === 'walker' || w.role === 'guest') {
-        if (walkTo(w, w.target, w.role === 'porter' ? dt : dt * 1.6) && w.role !== 'porter') w.dir = -w.side;
+      else if (EXTRAS.includes(w.role)) {
+        if (walkTo(w, w.target, w.role === 'porter' ? dt : w.role === 'medic' ? dt * 1.5 : dt * 1.6) && w.role !== 'porter') w.dir = -w.side;
       } else if (w.role === 'dozer' || w.role === 'cleaner') {
         if (w.phase === 'up' || w.phase === 'down') w.moving = true;
         else if (w.y === FLOOR_Y) walkTo(w, w.target, dt);

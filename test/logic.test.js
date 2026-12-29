@@ -176,7 +176,7 @@ test('all scenes play to the end from many different minutes', t => {
     if (name === 'break') assert.deepEqual(seen, ['walk', 'call', 'lower', 'eat', 'warn', 'raise']);
     else if (name === 'night') assert.deepEqual(seen, ['flicker', 'dark', 'kick', 'relight']);
     else if (name === 'ufo') assert.deepEqual(seen, ['arrive', 'lift', 'gone', 'away', 'return', 'lower', 'drop']);
-    else if (name === 'drop') assert.deepEqual(seen, ['carry', 'fall', 'ouch', 'pick']);
+    else if (name === 'drop') assert.deepEqual(seen, ['carry', 'fall', 'ouch', 'hurt', 'load', 'pick']);
     else if (name === 'doze') assert.deepEqual(seen, ['enter', 'ladder', 'climb', 'nap', 'caught', 'jump']);
     else if (name === 'dance') assert.deepEqual(seen, ['gather', 'dance']);
     else if (name === 'rain') assert.deepEqual(seen, ['cloud', 'rain', 'clear']);
@@ -191,7 +191,7 @@ test('all scenes play to the end from many different minutes', t => {
 
 test('the alarm ends a surprise and none starts while it rings', () => {
   for (const [name, after] of [['break', 12], ['cat', 12], ['night', 9], ['ufo', 1], ['ufo', 4], ['ufo', 12], ['ufo', 64],
-    ['drop', 1], ['drop', 3], ['doze', 2], ['doze', 4.5], ['doze', 8], ['dance', 5], ['rain', 8], ['beer', 5], ['cake', 5], ['pigeon', 1], ['pigeon', 3], ['pigeon', 6], ['clean', 1], ['clean', 3], ['clean', 8]]) {
+    ['drop', 1], ['drop', 3], ['drop', 4.6], ['drop', 6], ['doze', 2], ['doze', 4.5], ['doze', 8], ['dance', 5], ['rain', 8], ['beer', 5], ['cake', 5], ['pigeon', 1], ['pigeon', 3], ['pigeon', 6], ['clean', 1], ['clean', 3], ['clean', 8]]) {
     const w = worldWithSurprises(420 * 60 + 1);
     w.surprises.wanted = name;
     run(w, after * L.TICKS);
@@ -508,4 +508,27 @@ test('the foreman has a plan: on site, on his round or in his office', t => {
   assert.ok(day.inside > 0.3 && day.round > 0.03, JSON.stringify(day));
   assert.ok(night.inside > day.inside && night.round === 0, JSON.stringify(night));
   t.diagnostic(`in the office: ${Math.round(day.inside * 100)} % by day, ${Math.round(night.inside * 100)} % at night; on his round: ${Math.round(day.round * 100)} %`);
+});
+
+test('after the accident two medics carry him off and somebody clears up the piece', () => {
+  const sides = new Set();
+  for (let seed = 0; seed < 8; seed++) {
+    const w = worldWithSurprises(36001, seed);
+    w.surprises.wanted = 'drop';
+    let most = 0, hidden = false, side = 0;
+    while (!w.scene) L.step(w);
+    side = w.scene.side;
+    sides.add(side);
+    while (w.scene) {
+      L.step(w);
+      most = Math.max(most, w.workers.filter(x => x.role === 'medic').length);
+      hidden = hidden || w.workers.some(x => x.role === 'porter' && x.hidden);
+    }
+    assert.ok(most === 2 && hidden);
+    const tidier = w.workers.find(x => x.role === 'tidier');
+    assert.ok(tidier.holding && tidier.side === side);
+    run(w, 6 * L.TICKS);
+    assert.ok(!w.workers.some(x => ['porter', 'medic', 'tidier'].includes(x.role)), 'all gone');
+  }
+  assert.equal(sides.size, 2);
 });

@@ -131,6 +131,7 @@
     snow: [C.small, '....#....', '.#..#..#.', '..#.#.#..', '...###...', '#########', '...###...', '..#.#.#..', '.#..#..#.'],
     thunder: [C.alert, '....###..', '...###...', '..###....', '.#######.', '....###..', '...##....', '..##.....', '..#......'],
   };
+  const MEDIC = { ...PAL, Y: PAL.R, O: PAL.G, V: PAL.R, W: PAL.G, B: PAL.G };
   const NIGHTCAP = { ...PAL, Y: PAL.B, O: PAL.R }, SLIPPERS = { ...PAL, N: PAL.V };
   const SANTA = { ...PAL, Y: PAL.V, O: PAL.R };
   const FLICKER = '1011010010110'; // tenths of a second
@@ -377,6 +378,35 @@
       }
     }
 
+    function injured(x, y, flip) { // sits on the ground, one foot in a thick bandage
+      const s = flip ? -1 : 1, top = y - 12;
+      sprite(TORSO_DOWN, x - 6, top + 6, flip, torso);
+      headOf(HEAD, x, top, flip);
+      rect(Math.min(x, x + s * 9), y - 3, 10, 3, PAL.B);
+      rect(x + s * 10 - 2, y - 6, 5, 6, PAL.R); rect(x + s * 10 - 2, y - 4, 5, 1, PAL.G);
+      stars(x, top - 4);
+    }
+
+    function stretcher(x, y, s, loaded) { // s: side of the head
+      const part = (from, to, dy, h, c) => rect(s > 0 ? x + from : x - to, y + dy, to - from + 1, h, c);
+      part(-17, 17, 0, 1, PAL.N); part(-13, 13, -1, 2, PAL.R);
+      if (!loaded) return;
+      part(-9, -3, -4, 3, PAL.B); part(-2, 5, -5, 4, raincoats ? PAL.Y : PAL.V); part(1, 1, -5, 4, PAL.W);
+      part(6, 9, -5, 4, PAL.S); part(8, 8, -5, 1, PAL.K); part(10, 12, -6, 5, PAL.Y);
+      part(-13, -10, -8, 7, PAL.R); part(-13, -10, -5, 1, PAL.G); // the bandaged foot
+      stars(x + s * 9, y - 12);
+    }
+
+    function medic(w, x, y, top, flip) {
+      const cx = flip ? x : x - 1, arriving = scene && scene.phase === 'hurt', tick = Math.floor(world.tick / 20) % 2;
+      rect(cx - 1, top + 8, 3, 1, PAL.V); rect(cx, top + 7, 1, 3, PAL.V); // red cross
+      rect(x - 1, top - 2, 2, 2, Math.floor(world.tick / 8) % 2 ? C.ladder : C.floor); // blue light
+      if (w.digit !== 1) return;
+      const down = scene && scene.phase === 'load' && scene.timer < 0.9;
+      stretcher(x + w.side * 18, down ? y - 2 : top + 11, w.side, w.load > 0);
+      if (arriving) text5x7(tick ? 'TÜ' : 'TA', Math.min(306, Math.max(2, x - 6)), top - 12, C.alert);
+    }
+
     function headOf(rows, x, top, flip, dirt = PAL) { // Santa hats in December, nightcaps at night
       const hat = dirt !== PAL ? null : rest ? NIGHTCAP : december ? SANTA : null;
       sprite(rows, x - 6, top, flip, hat || dirt);
@@ -564,6 +594,7 @@
         if (caught) text5x7('!', x - 2, y - 22, C.alert); else zzz(scene.timer, x + 8, y - 18);
         return;
       }
+      if (w.role === 'porter' && scene && scene.phase === 'hurt') { injured(x, y, flip); return; }
       const ouch = w.role === 'porter' && scene && scene.phase === 'ouch';
       const dancing = scene && scene.phase === 'dance' && (w.role === 'dancer' || w.role === 'foreman');
       const wet = scene && scene.phase === 'rain' && !w.sooty && (w.role === 'walker' || w.role === 'foreman');
@@ -579,9 +610,9 @@
       const bob = w.moving && !climbing ? frame : 0;
       const top = y - 17 + bob;
 
-      const dirt = w.sooty ? SOOT : PAL;
+      const dirt = w.sooty ? SOOT : w.role === 'medic' ? MEDIC : PAL;
       sprite(legs, x - 6, y - 5, flip, rest && !w.sooty ? SLIPPERS : dirt);
-      sprite(armsUp ? TORSO_UP : TORSO_DOWN, x - 6, top + 6, flip, w.sooty ? SOOT : torso);
+      sprite(armsUp ? TORSO_UP : TORSO_DOWN, x - 6, top + 6, flip, dirt === PAL ? torso : dirt);
       headOf(w.dizzy > 0 ? HEAD_BACK : w.role === 'sleeper' ? HEAD_SLEEPY : w.lookUp ? HEAD_UP : HEAD, x, top, flip, dirt);
       if (armsUp) {
         const reach = working ? Math.floor(w.timer * 10) % 2 * 2 : climbing && !w.holding ? frame * 3 : 0;
@@ -597,6 +628,7 @@
       }
       if (w.role === 'kicker') generator(x, y);
       if (w.role === 'cleaner') cleaning(w, x, y, top);
+      if (w.role === 'medic') medic(w, x, y, top, flip);
       if (w.role === 'guest' && w.digit === 0) trolley(x, w.cake);
       if (treat && scene.phase !== 'bring' && (w.role === 'guest' || w.role === 'foreman')) enjoy(w, x, top, flip);
       if (ouch) { if (scene.timer < 0.7) text5x7('!', x - 2, top - 18, C.alert); else stars(x, top - 12); }
@@ -785,8 +817,8 @@
     }
     if (december && date.day >= 17 && date.day <= 26) tree();
     if (scene && scene.name === 'drop' && scene.phase !== 'carry') { // the piece that got away
-      const p = scene.phase === 'fall' ? Math.min(1, scene.timer * 4) : 1, w = scene.helper;
-      bar(Math.round(w.x) + w.dir * Math.round(18 * p), 198 + Math.round(18 * p), false);
+      const p = scene.phase === 'fall' ? Math.min(1, scene.timer * 4) : 1;
+      bar(Math.round(scene.x) - scene.side * Math.round(18 * p), 198 + Math.round(18 * p), false);
     }
     const timing = timer && timer.man.x > -30;
     if (timing) worker(timer.man);

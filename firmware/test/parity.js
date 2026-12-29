@@ -18,21 +18,21 @@ function rect(x, y, w, h, color) {
 
 let hash = 0;
 const add = v => { hash = Math.imul(hash ^ v, 16777619) >>> 0; };
-const ROLES = ['foreman', 'climber', 'carrier', 'banger', 'lurer', 'rigger', 'searcher', 'kicker', 'witness', 'sleeper', 'porter', 'dozer', 'dancer', 'walker', 'guest', 'timekeeper', 'cleaner'];
+const ROLES = ['foreman', 'climber', 'carrier', 'banger', 'lurer', 'rigger', 'searcher', 'kicker', 'witness', 'sleeper', 'porter', 'dozer', 'dancer', 'walker', 'guest', 'timekeeper', 'cleaner', 'medic', 'tidier'];
 const PHASES = ['shift', 'fetch', 'extend', 'up', 'work', 'down', 'collapse', 'handoff', 'queue', 'leave', 'lower', 'hoist'];
 function addState(w) {
   add(w.tick);
   w.masks.forEach(add);
   for (const k of w.workers) {
     add(ROLES.indexOf(k.role)); add(PHASES.indexOf(k.phase)); add(k.dir + 1);
-    add(+k.holding + 2 * +k.moving + 4 * +!!k.lookUp + 8 * +!!k.inside + 16 * (k.plan || 0));
+    add(+k.holding + 2 * +k.moving + 4 * +!!k.lookUp + 8 * +!!k.inside + 16 * (k.plan || 0) + 64 * +!!k.hidden);
     for (const v of [k.x, k.y, k.ladder, k.timer, k.hop || 0, k.check || 0]) add(Math.floor(v * 4096));
   }
 }
 const SCENE_PHASES = ['walk', 'call', 'lower', 'eat', 'warn', 'raise',
   'up', 'perch', 'sleep', 'awake', 'down', 'follow', 'startled', 'off', 'sulk', 'run',
   'flicker', 'dark', 'kick', 'relight', 'arrive', 'lift', 'gone', 'away', 'return', 'lower', 'drop', 'flee',
-  'carry', 'fall', 'ouch', 'pick', 'enter', 'ladder', 'climb', 'nap', 'caught', 'jump', 'gather', 'dance', 'cloud', 'rain', 'clear', 'bring', 'toast', 'treat', 'come', 'set', 'scrub', 'pack', 'glide', 'sit', 'splat', 'shoo', 'flit'];
+  'carry', 'fall', 'ouch', 'pick', 'enter', 'ladder', 'climb', 'nap', 'caught', 'jump', 'gather', 'dance', 'cloud', 'rain', 'clear', 'bring', 'toast', 'treat', 'come', 'set', 'scrub', 'pack', 'glide', 'sit', 'splat', 'shoo', 'flit', 'hurt', 'load'];
 const SCENE_NAMES = ['break', 'cat', 'night', 'ufo', 'drop', 'doze', 'dance', 'rain', 'pigeon', 'beer', 'cake', 'clean'];
 function addScene(w) {
   const s = w.scene, u = w.surprises;
@@ -127,6 +127,14 @@ if (mode === 'day') { // state of every worker at every tick
     for (let k = 0; k < 5400; k++) { L.step(s); addState(s); if (k % 7 === 0) addFrame(s, frames++); }
     report('weather ' + n);
   });
+  for (const n of [0, 1, 2, 3]) { // the accident, from both sides
+    const s = L.createWorld(36121 + n * 660);
+    if (n === 3) s.weather = { kind: 'rain', temp: 9, day: true };
+    s.surprises = L.createSurprises(n);
+    s.surprises.wanted = 'drop';
+    for (let k = 0; k < 1200; k++) { L.step(s); addState(s); if (k % 3 === 0) addFrame(s, frames++); }
+    report('accident ' + n);
+  }
   [['', null, 11], ['night', null, 4], ['ufo', { kind: 'rain', temp: 9, day: true }, 4]].forEach(([scene, weather, month], n) => { // the timer
     const s = L.createWorld(36121 + n * 660);
     s.weather = weather;

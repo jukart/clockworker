@@ -14,7 +14,7 @@ static void addState(const World& w) {
     add(static_cast<int>(k.role));
     add(static_cast<int>(k.phase));
     add(k.dir + 1);
-    add(k.holding + 2 * k.moving + 4 * k.lookUp + 8 * k.inside + 16 * k.plan);
+    add(k.holding + 2 * k.moving + 4 * k.lookUp + 8 * k.inside + 16 * k.plan + 64 * k.hidden);
     for (double v : {k.x, k.y, k.ladder, k.timer, k.hop, k.check}) add(static_cast<int64_t>(std::floor(v * 4096)));
   }
 }
@@ -170,6 +170,17 @@ int main(int, char** argv) {
     s.surprises = &surprises;
     for (int k = 0; k < 5400; k++) { stepWorld(s); addState(s); if (k % 7 == 0) addFrame(s, frames++); }
     report("weather", n);
+  }
+  for (int n = 0; n < 4; n++) {  // the accident, from both sides
+    World s;
+    Surprises surprises;
+    resetWorld(s, 36121 + n * 660);
+    if (n == 3) s.weather.kind = WeatherKind::Rain, s.weather.temp = 9;
+    startSurprises(surprises, n);
+    surprises.wanted = SceneKind::Drop;
+    s.surprises = &surprises;
+    for (int k = 0; k < 1200; k++) { stepWorld(s); addState(s); if (k % 3 == 0) addFrame(s, frames++); }
+    report("accident", n);
   }
   for (int n = 0; n < 3; n++) {  // the timer
     World s;

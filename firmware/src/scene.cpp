@@ -104,13 +104,15 @@ void rect(int x, int y, int w, int h, uint8_t color) {
   }
 }
 
-enum class Look : uint8_t { Normal, Sooty, Santa, Raincoat, Nightcap, Slippers };
+enum class Look : uint8_t { Normal, Sooty, Santa, Raincoat, Nightcap, Slippers, Medic };
 bool rest = false;  // set by drawClock
 bool raincoats = false;  // set by drawClock
 bool december = false;  // set by drawClock
 
 uint8_t spriteColor(char c, Look look) {
   if (look == Look::Raincoat && (c == 'V' || c == 'W')) return Yellow;
+  if (look == Look::Medic && (c == 'Y' || c == 'V')) return Pale;
+  if (look == Look::Medic && (c == 'O' || c == 'W' || c == 'B')) return Grey;
   if (look == Look::Nightcap && c == 'Y') return Trousers;
   if (look == Look::Nightcap && c == 'O') return Pale;
   if (look == Look::Slippers && c == 'N') return Vest;
@@ -353,8 +355,8 @@ void zzz(double timer, int x, int y) {  // drifting up
   }
 }
 
-void headOf(const char* const* rows, int x, int top, bool flip, bool sooty = false) {
-  const Look look = sooty ? Look::Sooty : rest ? Look::Nightcap : december ? Look::Santa : Look::Normal;
+void headOf(const char* const* rows, int x, int top, bool flip, Look own = Look::Normal) {
+  const Look look = own != Look::Normal ? own : rest ? Look::Nightcap : december ? Look::Santa : Look::Normal;
   sprite(rows, 6, x - 6, top, flip, look);
   if (look != Look::Santa && look != Look::Nightcap) return;
   const int s = flip ? 1 : -1;  // the tip hangs down at the back
@@ -679,6 +681,44 @@ void snowOn(int cx, int y, bool vertical) {  // settled on a bar whose top edge 
   rect(cx - 13, y - 2, 24, 1, Grey);
 }
 
+void injured(const World& world, int x, int y, bool flip) {  // sits on the ground, one foot in a thick bandage
+  const int s = flip ? -1 : 1, top = y - 12;
+  sprite(TORSO_DOWN, 6, x - 6, top + 6, flip, raincoats ? Look::Raincoat : Look::Normal);
+  headOf(HEAD, x, top, flip);
+  rect(std::min(x, x + s * 9), y - 3, 10, 3, Trousers);
+  rect(x + s * 10 - 2, y - 6, 5, 6, Pale);
+  rect(x + s * 10 - 2, y - 4, 5, 1, Grey);
+  stars(world, x, top - 4);
+}
+
+void stretcher(const World& world, int x, int y, int s, bool loaded) {  // s: side of the head
+  const auto part = [&](int from, int to, int dy, int h, uint8_t c) { rect(s > 0 ? x + from : x - to, y + dy, to - from + 1, h, c); };
+  part(-17, 17, 0, 1, Brown);
+  part(-13, 13, -1, 2, Pale);
+  if (!loaded) return;
+  part(-9, -3, -4, 3, Trousers);
+  part(-2, 5, -5, 4, raincoats ? Yellow : Vest);
+  part(1, 1, -5, 4, Lit);
+  part(6, 9, -5, 4, Skin);
+  part(8, 8, -5, 1, Black);
+  part(10, 12, -6, 5, Yellow);
+  part(-13, -10, -8, 7, Pale);  // the bandaged foot
+  part(-13, -10, -5, 1, Grey);
+  stars(world, x + s * 9, y - 12);
+}
+
+void medic(const World& world, const Worker& w, int x, int y, int top, bool flip) {
+  const Scene& scene = world.scene;
+  const int cx = flip ? x : x - 1;
+  rect(cx - 1, top + 8, 3, 1, Vest);  // red cross
+  rect(cx, top + 7, 1, 3, Vest);
+  rect(x - 1, top - 2, 2, 2, world.tick / 8 % 2 ? Sky : Floor);  // blue light
+  if (w.digit != 1) return;
+  const bool down = scene.phase == ScenePhase::Load && scene.timer < 0.9;
+  stretcher(world, x + w.side * 18, down ? y - 2 : top + 11, w.side, w.load > 0);
+  if (scene.phase == ScenePhase::Hurt) text(world.tick / 20 % 2 ? "T}" : "TA", std::min(306, std::max(2, x - 6)), top - 12, Yellow);
+}
+
 void worker(const World& world, const Worker& w) {
   if (w.hidden || w.inside) return;
   const bool ringing = world.alarm && world.alarm->state == AlarmState::Ringing;
@@ -697,6 +737,10 @@ void worker(const World& world, const Worker& w) {
     return;
   }
   const bool treat = scene.kind == SceneKind::Beer || scene.kind == SceneKind::Cake;
+  if (w.role == Role::Porter && scene.phase == ScenePhase::Hurt) {
+    injured(world, x, y, flip);
+    return;
+  }
   const bool ouch = w.role == Role::Porter && scene.phase == ScenePhase::Ouch;
   const bool dancing = scene.phase == ScenePhase::Dance && (w.role == Role::Dancer || w.role == Role::Foreman);
   const bool wet = scene.phase == ScenePhase::Rain && !w.sooty && (w.role == Role::Walker || w.role == Role::Foreman);
@@ -711,13 +755,13 @@ void worker(const World& world, const Worker& w) {
 
   const bool kick = w.role == Role::Kicker && scene.phase == ScenePhase::Kick && std::fmod(scene.timer, 1.1) < 0.3;
   const bool floating = w.role == Role::Foreman && w.y < FLOOR_Y;
-  const Look dirt = w.sooty ? Look::Sooty : Look::Normal;
+  const Look dirt = w.sooty ? Look::Sooty : w.role == Role::Medic ? Look::Medic : Look::Normal;
   sprite(kick       ? KICKING
          : ouch     ? CLIMBING[0]
          : floating ? WALKING[world.tick / 6 % 2]
          : climbing ? CLIMBING[step] : w.moving ? WALKING[step] : STAND, 5, x - 6, y - 5, flip, rest && !w.sooty ? Look::Slippers : dirt);
-  sprite(armsUp ? TORSO_UP : TORSO_DOWN, 6, x - 6, top + 6, flip, raincoats && !w.sooty ? Look::Raincoat : dirt);
-  headOf(w.dizzy > 0 ? HEAD_BACK : w.role == Role::Sleeper ? HEAD_SLEEPY : w.lookUp ? HEAD_UP : HEAD, x, top, flip, w.sooty);
+  sprite(armsUp ? TORSO_UP : TORSO_DOWN, 6, x - 6, top + 6, flip, raincoats && dirt == Look::Normal ? Look::Raincoat : dirt);
+  headOf(w.dizzy > 0 ? HEAD_BACK : w.role == Role::Sleeper ? HEAD_SLEEPY : w.lookUp ? HEAD_UP : HEAD, x, top, flip, dirt);
   if (armsUp) {
     const int reach = working ? static_cast<int>(w.timer * 10) % 2 * 2 : climbing && !w.holding ? step * 3 : 0;
     const int l = 9 - reach, r = 7 + reach;
@@ -734,6 +778,7 @@ void worker(const World& world, const Worker& w) {
   }
   if (w.role == Role::Kicker) generator(world, x, y);
   if (w.role == Role::Cleaner) cleaning(world, w, x, y, top);
+  if (w.role == Role::Medic) medic(world, w, x, y, top, flip);
   if (w.role == Role::Guest && w.digit == 0) trolley(world, x, w.cake);
   if (treat && scene.phase != ScenePhase::Bring && (w.role == Role::Guest || w.role == Role::Foreman))
     enjoy(scene, w, x, top, flip);
@@ -1028,8 +1073,7 @@ void drawClock(const World& world, int seconds, const Date& date) {
   if (december && date.day >= 17 && date.day <= 26) tree(world);
   if (scene.kind == SceneKind::Drop && scene.phase != ScenePhase::Carry) {  // the piece that got away
     const double p = scene.phase == ScenePhase::Fall ? std::min(1.0, scene.timer * 4) : 1;
-    const Worker& w = *scene.helper;
-    bar(roundOf(w.x) + w.dir * roundOf(18 * p), 198 + roundOf(18 * p), false);
+    bar(roundOf(scene.x) - scene.side * roundOf(18 * p), 198 + roundOf(18 * p), false);
   }
   const bool timing = world.timer && world.timer->man.x > -30;
   if (timing) worker(world, world.timer->man);

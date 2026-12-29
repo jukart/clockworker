@@ -14,7 +14,7 @@ struct Segment { int cx, cy; bool vertical; int ladder; };
 extern const Segment SEGMENTS[7];
 extern const uint8_t DIGIT_MASK[10];
 
-enum class Role : uint8_t { Foreman, Climber, Carrier, Banger, Lurer, Rigger, Searcher, Kicker, Witness, Sleeper, Porter, Dozer, Dancer, Walker, Guest, Timekeeper, Cleaner };
+enum class Role : uint8_t { Foreman, Climber, Carrier, Banger, Lurer, Rigger, Searcher, Kicker, Witness, Sleeper, Porter, Dozer, Dancer, Walker, Guest, Timekeeper, Cleaner, Medic, Tidier };
 enum class Phase : uint8_t { Shift, Fetch, Extend, Up, Work, Down, Collapse, Handoff, Queue, Leave, Lower, Hoist };
 enum class Repeat : uint8_t { Once, Daily, Weekdays, Weekend };
 enum class AlarmState : uint8_t { Idle, Ringing, Snoozed };
@@ -31,10 +31,10 @@ struct Worker {
   int digit = 0;  // banger, sleeper
   double target = 160, check = 0;  // foreman
   bool lookUp = false;
-  int load = 0;         // rigger: pieces in the slings
+  int load = 0;         // rigger: pieces in the slings; medic: 1 = somebody on the stretcher
   bool cake = false;    // guest with the trolley: cake or beer
   bool sooty = false;   // struck by lightning
-  bool hidden = false;  // foreman: aboard the UFO
+  bool hidden = false;  // foreman: aboard the UFO; porter: on the stretcher
   bool inside = false;  // foreman: in his office
   int plan = 0;         // foreman with nothing else to do: 0 undecided, 1 on his round, 2 taking notes, 3 back to the office
   double dizzy = 0;     // foreman: seconds left with his helmet on backwards
@@ -94,6 +94,7 @@ enum class ScenePhase : uint8_t {
   Bring, Toast, Treat,  // beer or cake
   Come, Set, Scrub, Pack,  // cleaning
   Glide, Sit, Splat, Shoo, Flit,  // pigeon
+  Hurt, Load,  // dropped piece, between Ouch and Pick
 };
 
 struct Birthday {
