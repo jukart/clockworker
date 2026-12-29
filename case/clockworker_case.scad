@@ -4,7 +4,7 @@
 // Board frame: origin = centre of the PCB, x = long edge (USB at -x), y = up,
 // z = towards the viewer, back of the PCB at z = 0.
 
-part = "all"; // [all, front, rear, head, hat, eyes, pupils, moustache, hands, belt, bum, trousers, boots, pins, badge, base, fit_test]
+part = "all"; // [all, front, rear, head, hat, eyes, pupils, moustache, hands, belt, bum, trousers, boots, pins, badge, base, radio, fit_test]
 placed = false;     // true: export a part where it sits in the assembly (for checks)
 
 /* [Fit: change these if something is tight or loose] */
@@ -14,6 +14,8 @@ screw_pilot = 2.6;  // M3 screwing straight into plastic; use 4.1 for heat-set i
 usb_y0 = -9.5;      // USB opening, wide enough for micro-USB and USB-C boards
 usb_y1 = 17.3;
 slide_gap = 0.25;   // gap on each side between the rails of the base and the slots in the soles
+pen_d = 4;          // thickness of the touch pen
+pen_depth = 42;     // how deep it goes into the radio; the rest is the antenna
 tilt = 10;          // how far he leans back, degrees
 
 /* [Hidden] */
@@ -260,6 +262,34 @@ module boot() { // the one at +x
   }
 }
 
+// ---- Radio: holds the touch pen as its antenna (lies on the side that is glued on, top towards +y) ---
+radio_size = [14, 42, 10];
+module radio() {
+  w = radio_size[0] / 2; h = radio_size[1]; t = radio_size[2]; hole = pen_d + 0.7; ax = w - 1.4 - hole / 2;
+  difference() {
+    union() {
+      hull() {
+        linear_extrude(t - 1.2) outline([-w, w, 0, h], 2);
+        linear_extrude(t) offset(-1.2) outline([-w, w, 0, h], 2);
+      }
+      intersection() { // both reach down to the plate, so they print without support
+        union() {
+          translate([ax, h - 1, 0]) knob(hole / 2 + 1.4, 5, t / 2);  // foot of the antenna
+          translate([-3.8, h - 1, 0]) knob(2.2, 4, t / 2 + 1);       // volume
+        }
+        translate([-w, 0, 0]) cube([2 * w, 100, t]);
+      }
+      translate([-w - 0.8, 23, 3]) cube([2, 11, 4]);                // talk button, seen from the front
+      for (x = [-4, 0, 4], y = [20, 23.5]) translate([x, y, t - 0.1]) linear_extrude(0.8) offset(0.4) square([1.8, 1.2], center = true);
+    }
+    for (y = [4.5 : 2.6 : 16]) translate([-4.5, y, t - 0.8]) cube([9, 1.2, 2]); // loudspeaker
+    translate([-4.5, 28, t - 0.8]) cube([9, 8, 2]);                              // display
+    translate([ax, h + 4 - pen_depth, t / 2]) rotate([-90, 0, 0]) { cylinder(d = hole, h = 100); translate([0, 0, pen_depth - 1]) cylinder(d1 = hole, d2 = hole + 1.4, h = 1.1); }
+    translate([ax, -1, t / 2]) rotate([-90, 0, 0]) cylinder(d = 2, h = 20); // to push out dirt
+  }
+}
+module knob(r, len, z) { rotate([-90, 0, 0]) linear_extrude(len) hull() { translate([0, -z]) circle(r); translate([-r, -0.1]) square([2 * r, 0.1]); } }
+
 // ---- Placement -----------------------------------------------------------------------
 module on_top() { translate([0, body[3], head_z]) rotate([-90, 0, 0]) children(); }
 module p_head() { on_top() head(); }
@@ -270,6 +300,10 @@ module p_moustache() { on_top() translate([0, -12, 4]) rotate([90, 0, 0]) mousta
 module p_hands() { for (m = [0, 1]) mirror([m, 0, 0]) translate([-47, -14, face_out]) hand(); }
 module p_belt() { translate([0, -28.4, face_out]) belt(); }
 module p_badge() { translate([ldr[0], ldr[1], face_out]) badge(); }
+module p_radio() { translate([body[1], -25, -15.4]) rotate([0, 90, 0]) radio(); } // on the rear half only
+module p_radio_pen() { // stand-in, 75 mm long
+  translate([body[1] + 5, -25 + 46 - pen_depth, -15.4 - 5.6 + (pen_d + 0.7) / 2]) rotate([-90, 0, 0]) { cylinder(d1 = 1, d2 = pen_d, h = 8); translate([0, 0, 8]) cylinder(d = pen_d, h = 67); }
+}
 module p_back() { translate([0, 0, back_out]) rotate([0, 180, 0]) children(); }
 module p_pins() { for (x = [-12, 12]) translate([x, body[3] - 2.8, pin_z]) rotate([-90, 0, 0]) pin(); }
 module pin() { cylinder(d = 5 - clearance, h = 10); }
@@ -288,9 +322,10 @@ module assembly() {
   color(SKIN) { p_head(); p_hands(); p_back() bum(); }
   color(WHITE) { p_hat(); p_badge(); }
   color(WHITE) p_eyes();
-  color(DARK) { p_pupils(); p_belt(); }
+  color(DARK) { p_pupils(); p_belt(); p_radio(); }
   color(BROWN) { p_moustache(); }
   color(BLUE) p_back() trousers();
+  color("#3a3a44") p_radio_pen();
 }
 
 if (part == "all") { to_world() assembly(); color(BROWN) boots_world(); color("#8a8d93") base(); }
@@ -300,6 +335,7 @@ else if (placed) {
   if (part == "pupils") p_pupils(); if (part == "moustache") p_moustache(); if (part == "hands") p_hands();
   if (part == "belt") p_belt(); if (part == "bum") p_back() bum(); if (part == "trousers") p_back() trousers();
   if (part == "pins") p_pins(); if (part == "badge") p_badge();
+  if (part == "radio") p_radio(); if (part == "pen") p_radio_pen();
   if (part == "boots") translate([0, body[2], 0]) p_boots();
 }
 // Print orientation: everything lies flat, no supports
@@ -317,5 +353,6 @@ else if (part == "bum") bum();
 else if (part == "trousers") trousers();
 else if (part == "boots") boots_world();
 else if (part == "base") translate([0, 0, base_size[2]]) base();
+else if (part == "radio") radio();
 else if (part == "fit_test") fit_test();
 else if (part == "pins") for (x = [-5, 5]) translate([x, 0, 0]) pin();

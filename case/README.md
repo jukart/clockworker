@@ -13,6 +13,7 @@ in print orientation, and `build.sh` exports them again after a change.
 | belt, pupils | black | |
 | eyes | white | |
 | pins | any | hold the head |
+| radio | black | holds the touch pen, which becomes its antenna; glue it to his side |
 | base | any, e.g. grey | optional: he slides onto its two rails; 104 x 106 mm |
 | fit_test | any | a short piece of slot and rail, to try the fit first |
 
@@ -35,6 +36,9 @@ an 8 ohm speaker, 40 mm round and at most 12 mm deep, with a 1.25 mm 2-pin plug.
 Print `fit_test` and slide the two pieces together. Too tight or too loose: change `slide_gap` at the top of the
 model and run `build.sh` again. Do this before the boots, they take the most plastic.
 
+The radio is made for a touch pen 4 mm thick and 75 mm long, which goes in 42 mm deep. For another one change
+`pen_d` and `pen_depth` at the top of the model and run `build.sh` again.
+
 Print `front` and lay the board in it: the four holes, the USB opening and the small light sensor
 opening must line up. Fit settings are at the
 top of the model (`usb_y0`, `usb_y1`, `clearance`, `speaker_d`).
@@ -47,7 +51,9 @@ top of the model (`usb_y0`, `usb_y1`, `clearance`, `speaker_d`).
 3. Glue the head to the **rear half only**, with the two pins, so the case can still be opened. Add hat and face.
 4. Glue on hands, badge, belt, trousers and bum. Press the body into the boots; add a drop of glue if loose.
    Do this with the boots on the base, so that both slots line up with the rails.
-5. To put him on the base, place his heels at the front end of the rails and push him back until he stops.
+5. Glue the radio to his left side (right when seen from the front), antenna hole up and to the back, on the
+   **rear half only**: its front edge just behind the seam, its lower end about 12 mm above the bottom of the body.
+6. To put him on the base, place his heels at the front end of the rails and push him back until he stops.
    The slots get wider inside, so he cannot be lifted off or tip over; pull him forward to take him off.
    Two countersunk 3.6 mm holes let you screw the base to a shelf first.
 
