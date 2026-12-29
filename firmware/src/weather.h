@@ -8,4 +8,5 @@ void startWeather();                // reads the stored town
 void setTown(const char* town);     // as typed; empty = off
 const char* storedTown();           // for the main loop only
 WeatherInfo weatherInfo();
+bool weatherLoading();              // a request is under way
 void pauseWeather(bool paused);     // while the Wi-Fi is being set up

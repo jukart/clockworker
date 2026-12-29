@@ -10,6 +10,18 @@ For the ESP32-2432S028R ("Cheap Yellow Display"). The ILI9341 and ST7789 version
 
 If no port shows up, install the CH340 USB driver. If the upload does not start, hold BOOT while it connects.
 
+## Memory report
+
+`pio device monitor` shows how much memory is left, in bytes: every 30 seconds, and at once when the situation
+changes (start, before Wi-Fi, Wi-Fi setup, online, loading weather, offline) or the lowest value drops.
+
+- `lowest so far` is the most important number: the least that was ever free since the start.
+- `largest block` is the biggest piece in one go. Loading the weather needs large pieces for the encryption.
+- `stack left` is the reserve of each task, also the least so far. Close to 0 means it is about to crash (in the first lines a 0 only means that the task has not started yet).
+- `OUT OF MEMORY` means that a request failed. It must not appear.
+
+For the first test: let the clock get the weather, open WLAN > NEU EINRICHTEN, and leave it running overnight.
+
 ## First start
 
 The clock opens a hotspot and shows its password. Join it with a phone, open 192.168.4.1 and enter
@@ -52,6 +64,7 @@ Time zone, fallback hours and screen rotation are at the top of `src/main.cpp`.
 
 - `src/sim.*` port of `../src/logic.js`; `src/scene.*` port of `../src/render.js`
 - `src/main.cpp` everything specific to the board
+- `src/memory.h` the memory report
 - `src/weather.*` fetches the weather in the background; `src/weather_text.h` reads the answers
 - `test/weather.cpp` checks reading the answers and the umlauts
 - `test/dimmer.cpp` checks the dimming rules

@@ -17,7 +17,7 @@ char town[TOWN_LENGTH + 1];
 uint32_t request = 0;  // counts changes of the town
 WeatherInfo info;
 uint32_t updatedAt = 0;
-volatile bool paused = false;
+volatile bool paused = false, loading = false;
 
 struct Locked {
   Locked() { xSemaphoreTake(lock, portMAX_DELAY); }
@@ -70,6 +70,7 @@ void run(void*) {
     uint32_t wait = REFRESH_MS;
     if (typed[0]) {
       const bool online = WiFi.status() == WL_CONNECTED && !paused && time(nullptr) > 1700000000;
+      loading = online;
       WeatherState state = online ? WeatherState::Ok : WeatherState::Offline;
       Weather weather;
       if (online && placeFor != mine) {
@@ -77,6 +78,7 @@ void run(void*) {
         if (state == WeatherState::Ok) placeFor = mine;
       }
       if (state == WeatherState::Ok && !fetch(place, weather)) state = WeatherState::Offline;
+      loading = false;
       Locked l;
       if (request != mine) continue;  // changed meanwhile: start again
       if (online || info.state != WeatherState::Searching) info.state = state;
@@ -127,5 +129,7 @@ WeatherInfo weatherInfo() {
   if (millis() - updatedAt > TOO_OLD_MS) copy.now = Weather();
   return copy;
 }
+
+bool weatherLoading() { return loading; }
 
 void pauseWeather(bool on) { paused = on; }

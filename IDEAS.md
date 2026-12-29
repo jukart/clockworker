@@ -113,7 +113,7 @@ Nothing below is built yet.
 ## Hardware
 
 - **First test on the real board:** picture, colours, touch, Wi-Fi setup, changing the network (also with a wrong password), alarm sound, light sensor, weather, and whether the night shift runs smoothly.
-  - Memory: how much RAM stays free while the clock runs, above all with Wi-Fi on, while the weather is being fetched and during the Wi-Fi setup. Only 30 % is reserved at start; the rest shows up on the board only.
+  - Memory: how much RAM stays free while the clock runs, above all with Wi-Fi on, while the weather is being fetched and during the Wi-Fi setup. Only 30 % is reserved at start; the rest shows up on the board only. The firmware reports it on the serial monitor (see `firmware/README.md`).
 - **Case:** measure the board before printing, then print and check the fit.
 - **Battery operation:** only talked about so far. The case has no space for a battery.
 

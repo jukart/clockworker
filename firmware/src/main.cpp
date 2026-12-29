@@ -9,6 +9,7 @@
 #include <sys/time.h>
 
 #include "dimmer.h"
+#include "memory.h"
 #include "scene.h"
 #include "sim.h"
 #include "weather.h"
@@ -452,6 +453,8 @@ static void showWaiting() {
 
 void setup() {
   Serial.begin(115200);
+  memory::watch();
+  memory::report("start");
   for (int pin : LED_PINS) {  // status LED off (active low)
     pinMode(pin, OUTPUT);
     digitalWrite(pin, HIGH);
@@ -487,11 +490,14 @@ void setup() {
   wifi.setConfigPortalTimeout(180);
   wifi.setAPClientCheck(true);  // no timeout while a phone is connected
   WiFi.setAutoReconnect(true);
+  memory::report("before Wi-Fi");
   wifi.autoConnect(HOTSPOT, hotspotPassword);
 }
 
 void loop() {
   checkWifi();
+  memory::report(wifi.getConfigPortalActive() ? "Wi-Fi setup" : weatherLoading() ? "loading weather"
+                 : WiFi.status() == WL_CONNECTED ? "online" : "offline");
   checkBootButton();
 
   timeval tv;
