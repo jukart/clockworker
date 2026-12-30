@@ -109,13 +109,15 @@ Nothing below is built yet.
 
 ## Clock functions
 
+Nothing at the moment.
 
 ## Hardware
 
-- **Alarm sound on the real board:** to be tested once the speaker is connected. Everything else in the first test works: picture, colours, touch, Wi-Fi, weather, light sensor and the night shift.
-  - Memory: how much RAM stays free while the clock runs, above all with Wi-Fi on, while the weather is being fetched and during the Wi-Fi setup. Only 30 % is reserved at start; the rest shows up on the board only. The firmware reports it on the serial monitor (see `firmware/README.md`).
-- **Case:** measure the board before printing, then print and check the fit.
+- **Alarm sound on the real board:** to be tested once the speaker is connected. Everything else in the first test works: picture, colours, touch, Wi-Fi, weather, light sensor, the night shift and the memory (see `firmware/README.md`).
+- **Case:** print `fit_test.stl` and `radio.stl` first, measure the board before printing the front, then print the rest and check the fit.
+- **Click stop on the base:** so that the case snaps in when it is slid on.
 - **Battery operation:** only talked about so far. The case has no space for a battery.
+- **Bigger screen:** for example the Sunton ESP32-8048S050. That would be a larger rebuild.
 
 ## Decided against
 

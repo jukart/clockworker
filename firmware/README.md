@@ -21,7 +21,16 @@ changes (start, before Wi-Fi, Wi-Fi setup, online, loading weather, offline) or 
 - `OUT OF MEMORY` means that a request failed. It must not appear.
 - `Wi-Fi: connection lost, reason N` tells why the network went away. The clock tries again every minute until it is back.
 
-For the first test: let the clock get the weather, open WLAN > NEU EINRICHTEN, and leave it running overnight.
+Measured on the board in December 2026, in a run of more than 12 hours without a restart:
+
+| | Free |
+|---|---|
+| Clock running, online | about 110 KB |
+| Wi-Fi setup open | about 94 KB |
+| Least since the start | 46 KB |
+| Largest block | 65.5 KB |
+
+After larger changes to the firmware, check these again: let the clock get the weather, open WLAN > NEU EINRICHTEN, and leave it running overnight.
 
 ## First start
 
