@@ -21,14 +21,14 @@ changes (start, before Wi-Fi, Wi-Fi setup, online, loading weather, offline) or 
 - `OUT OF MEMORY` means that a request failed. It must not appear.
 - `Wi-Fi: connection lost, reason N` tells why the network went away. The clock tries again every minute until it is back.
 
-Measured on the board in December 2026, in a run of more than 12 hours without a restart:
+Measured on the board in December 2026, in a run of 22 hours without a restart:
 
 | | Free |
 |---|---|
 | Clock running, online | about 110 KB |
 | Wi-Fi setup open | about 94 KB |
 | Online again after the setup | about 104 KB |
-| Least since the start | 46 KB |
+| Least since the start | 46 KB, after the Wi-Fi setup 40 KB |
 | Largest block | 65.5 KB |
 
 The first time the Wi-Fi setup is opened, about 5.5 KB stay in use until the next restart. This is not a leak: opening it a second time takes no more.
