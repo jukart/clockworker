@@ -27,8 +27,11 @@ Measured on the board in December 2026, in a run of more than 12 hours without a
 |---|---|
 | Clock running, online | about 110 KB |
 | Wi-Fi setup open | about 94 KB |
+| Online again after the setup | about 104 KB |
 | Least since the start | 46 KB |
 | Largest block | 65.5 KB |
+
+The first time the Wi-Fi setup is opened, about 5.5 KB stay in use until the next restart. This is not a leak: opening it a second time takes no more.
 
 After larger changes to the firmware, check these again: let the clock get the weather, open WLAN > NEU EINRICHTEN, and leave it running overnight.
 
