@@ -691,6 +691,23 @@ void injured(const World& world, int x, int y, bool flip) {  // sits on the grou
   stars(world, x, top - 4);
 }
 
+void smoke(const World& world, int x, int top) {
+  for (int k = 0; k < 3; k++) {
+    const int p = (world.tick + k * 20) % 60;
+    rect(x - 3 + k * 2 + p / 20, top - 2 - p / 4, 2, 2, Grey);
+  }
+}
+
+void dazed(const World& world, int x, int y, bool flip) {  // struck by lightning: sits on the ground, legs stretched out
+  const int s = flip ? -1 : 1, top = y - 12;
+  sprite(TORSO_DOWN, 6, x - 6, top + 6, flip, Look::Sooty);
+  headOf(HEAD_BACK, x, top + world.tick / 20 % 2, flip, Look::Sooty);
+  rect(std::min(x, x + s * 9), y - 3, 10, 3, Black);
+  rect(x + s * 10 - 1, y - 6, 3, 6, Brown);
+  smoke(world, x, top);
+  stars(world, x, top - 4);
+}
+
 void stretcher(const World& world, int x, int y, int s, bool loaded) {  // s: side of the head
   const auto part = [&](int from, int to, int dy, int h, uint8_t c) { rect(s > 0 ? x + from : x - to, y + dy, to - from + 1, h, c); };
   part(-17, 17, 0, 1, Brown);
@@ -724,8 +741,16 @@ void worker(const World& world, const Worker& w) {
   const bool ringing = world.alarm && world.alarm->state == AlarmState::Ringing;
   const Scene& scene = world.scene;
   const bool onBreak = scene.kind == SceneKind::Break;
-  const int x = roundOf(w.x), y = roundOf(w.y - w.hop);
+  const double strike = scene.phase == ScenePhase::Rain ? scene.timer - 4.5 : -1;
+  const bool zapped = w.sooty && strike >= 0 && strike < 0.7;
+  static constexpr int STAGGER[] = {0, 2, 0, -2};
+  const int sway = zapped ? world.tick / 3 % 2 : w.sooty && w.phase == Phase::Leave ? STAGGER[world.tick / 12 % 4] : 0;
+  const int x = roundOf(w.x) + sway, y = roundOf(w.y - w.hop);
   const bool flip = w.dir < 0, raised = w.ladder > 0;
+  if (w.sooty && strike >= 0.7 && strike < 3.8) {
+    dazed(world, x, y, flip);
+    return;
+  }
   if (raised) ladder(x, roundOf(w.ladder));
   if (w.role == Role::Rigger) crane(w, x, y);
 
@@ -748,14 +773,14 @@ void worker(const World& world, const Worker& w) {
   const bool working = w.phase == Phase::Work;
   const int step = static_cast<int>(w.anim * 7) % 2;
   const bool armsUp = w.holding || climbing || working || w.role == Role::Banger || w.role == Role::Lurer ||
-                      w.role == Role::Rigger || w.role == Role::Timekeeper || ouch || wet ||
+                      w.role == Role::Rigger || w.role == Role::Timekeeper || ouch || wet || zapped ||
                       (dancing && static_cast<int>(scene.timer * 2) % 2 == 1) || (w.role == Role::Dozer && w.y < FLOOR_Y) ||
                       (scene.kind == SceneKind::Cake && scene.phase == ScenePhase::Toast);
   const int top = y - 17 + (w.moving && !climbing ? step : 0);
 
   const bool kick = w.role == Role::Kicker && scene.phase == ScenePhase::Kick && std::fmod(scene.timer, 1.1) < 0.3;
   const bool floating = w.role == Role::Foreman && w.y < FLOOR_Y;
-  const Look dirt = w.sooty ? Look::Sooty : w.role == Role::Medic ? Look::Medic : Look::Normal;
+  const Look dirt = zapped && world.tick / 4 % 2 ? Look::Medic : w.sooty ? Look::Sooty : w.role == Role::Medic ? Look::Medic : Look::Normal;
   sprite(kick       ? KICKING
          : ouch     ? CLIMBING[0]
          : floating ? WALKING[world.tick / 6 % 2]
@@ -765,7 +790,7 @@ void worker(const World& world, const Worker& w) {
   if (armsUp) {
     const int reach = working ? static_cast<int>(w.timer * 10) % 2 * 2 : climbing && !w.holding ? step * 3 : 0;
     const int l = 9 - reach, r = 7 + reach;
-    const uint8_t sleeve = raincoats ? Yellow : Lit;
+    const uint8_t sleeve = dirt != Look::Normal ? spriteColor('W', dirt) : static_cast<uint8_t>(raincoats ? Yellow : Lit);
     rect(x - 5, top - 1 + (9 - l), 2, l, sleeve);
     rect(x - 5, top - 2 + (9 - l), 2, 2, Skin);
     rect(x + 3, top - 1 + (9 - r), 2, r, sleeve);
@@ -787,11 +812,11 @@ void worker(const World& world, const Worker& w) {
     else stars(world, x, top - 12);
   }
   if (wet) umbrella(x, top, w.role == Role::Foreman ? static_cast<uint8_t>(Sky) : DISCO[w.digit]);
-  if (w.sooty)
-    for (int k = 0; k < 3; k++) {  // still smoking
-      const int p = (world.tick + k * 20) % 60;
-      rect(x - 3 + k * 2 + p / 20, top - 2 - p / 4, 2, 2, Grey);
-    }
+  if (w.role == Role::Foreman && strike >= 0 && strike < 1.5) text("!", x - 2, top - 26, Yellow);  // what a shock
+  if (w.sooty && !zapped) {  // still smoking and dizzy
+    smoke(world, x, top);
+    stars(world, x, top - 4);
+  }
   if (w.role == Role::Sleeper) {  // a coffee, now and then a sip or a big yawn
     const int s = flip ? -1 : 1, t = (world.tick + w.digit * 131) % 480;
     const bool sip = !w.moving && t < 80, yawn = !w.moving && t >= 240 && t < 330;

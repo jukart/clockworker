@@ -469,7 +469,8 @@
   const DUST_TIME = 2.6, PAWS = 1, SPLAT = 3;       // s; how dirty the cat and the pigeon leave the top of a digit
   const PIGEON = { fly: 1.8, sit: 2.4, splat: 1, shoo: 1.4, flit: 1.4, high: 50 }; // s; px
   const COLON_TOP = DIGIT_Y + SEGMENTS[2].cy - 5;   // the lower dot makes a good seat
-  const OUCH = 2, BACK_OFF = 24, LOAD = 1.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, BRING = 3, TOAST = 4, TREAT = 8; // s
+  const SHOCK = 28; // px the foreman keeps away from somebody struck by lightning
+  const OUCH = 2, BACK_OFF = 24, LOAD = 1.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, ZAP = 0.7, BRING = 3, TOAST = 4, TREAT = 8; // s
   const NIGHT = { flicker: 1.2, search: 3, kick: 3.3, relight: 2.2, room: 14 }; // s
   const UFO = { far: 24, hover: 65, hatch: 78, fall: FLOOR_Y - 40, tow: 45,     // px, px/s
                 fly: 2, off: 1.6, room: 11, backRoom: 9, dizzy: 45 };           // s
@@ -836,7 +837,11 @@
       // Umbrellas up; lightning strikes one of them.
       case 'cloud': if (s.timer >= 2) go('rain'); break;
       case 'rain':
-        if (s.timer >= STRIKE) w.sooty = true;
+        if (s.timer >= STRIKE) { // it throws him into the air, then he sits there dazed
+          const p = Math.min(1, (s.timer - STRIKE) / ZAP);
+          w.sooty = true;
+          w.hop = 28 * p * (1 - p);
+        }
         if (s.timer >= SHOWER) go('clear');
         break;
       case 'clear': if (s.timer >= 1.5) endGag(world); break;
@@ -1174,6 +1179,15 @@
       return;
     }
     const scene = world.scene;
+    if (scene && scene.name === 'rain' && scene.helper.sooty) { // stops in his tracks and stares at him, not too close
+      const man = scene.helper, side = w.x < man.x ? -1 : 1, p = Math.min(1, (scene.timer - STRIKE) / 0.3);
+      if (Math.abs(w.x - man.x) < SHOCK) walkTo(w, man.x + side * SHOCK, dt);
+      w.dir = -side;
+      w.hop = scene.phase === 'rain' ? 24 * p * (1 - p) : 0;
+      w.timer = 1;
+      w.target = w.x;
+      return;
+    }
     if (scene && scene.name === 'doze' && (scene.phase === 'caught' || scene.phase === 'jump')) { // wake him up
       if (walkTo(w, 160 - scene.side * 22, dt)) { w.dir = scene.side; w.lookUp = true; }
       w.timer = 1;
@@ -1255,7 +1269,7 @@
     stepSurprises(world);
     for (const w of world.workers) {
       if (w.phase === 'hoist') w.y = approach(w.y, CRANE_TOP, CRANE * dt);
-      else if (w.phase === 'leave') walkTo(w, w.side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN, dt);
+      else if (w.phase === 'leave') walkTo(w, w.side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN, w.sooty ? dt * 0.5 : dt); // struck by lightning: staggers
       else if (w.role === 'banger') stepBanger(world, w, dt);
       else if (EXTRAS.includes(w.role)) {
         if (walkTo(w, w.target, w.role === 'porter' ? dt : w.role === 'medic' ? dt * 1.5 : dt * 1.6) && w.role !== 'porter') w.dir = -w.side;

@@ -21,7 +21,8 @@ constexpr int32_t HOUR = 60 * MINUTE;
 constexpr int BREAK_STAND = 84, BEAM_Y = 207, BEAM_TOP = -20;  // px
 constexpr double BREAK_WALK = 4, BREAK_CALL = 1.2, BREAK_LOWER = 4, BREAK_EAT = 12, BREAK_WARN = 1.6, BREAK_RAISE = 2.4;  // s
 constexpr int COLON_TOP = DIGIT_Y + 77 - 5;  // the lower dot makes a good seat
-constexpr double OUCH = 2, BACK_OFF = 24, LOAD = 1.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, BRING = 3, TOAST = 4, TREAT = 8;  // s
+constexpr int SHOCK = 28;  // px the foreman keeps away from somebody struck by lightning
+constexpr double OUCH = 2, BACK_OFF = 24, LOAD = 1.6, DOZE = 7, DANCE = 10, SHOWER = 9, STRIKE = 4.5, ZAP = 0.7, BRING = 3, TOAST = 4, TREAT = 8;  // s
 constexpr double NIGHT_FLICKER = 1.2, NIGHT_SEARCH = 3, NIGHT_KICK = 3.3, NIGHT_RELIGHT = 2.2, NIGHT_ROOM = 14;  // s
 constexpr int UFO_FAR = 24, UFO_HOVER = 65, UFO_HATCH = 78, UFO_FALL = FLOOR_Y - 40, UFO_TOW = 45;  // px, px/s
 constexpr double UFO_FLY = 2, UFO_OFF = 1.6, UFO_ROOM = 11, UFO_BACK_ROOM = 9, UFO_DIZZY = 45;  // s
@@ -827,7 +828,11 @@ void stepGag(World& world, bool busy, int spare, double dt) {  // spare: ticks u
       if (s.timer >= 2) setPhase(s, ScenePhase::Rain);
       break;
     case ScenePhase::Rain:
-      if (s.timer >= STRIKE) w.sooty = true;
+      if (s.timer >= STRIKE) {  // it throws him into the air, then he sits there dazed
+        const double p = std::min(1.0, (s.timer - STRIKE) / ZAP);
+        w.sooty = true;
+        w.hop = 28 * p * (1 - p);
+      }
       if (s.timer >= SHOWER) setPhase(s, ScenePhase::Clear);
       break;
     case ScenePhase::Clear:
@@ -1143,6 +1148,17 @@ void stepForeman(World& world, Worker& w, int site, const int next[4], double dt
     return;
   }
   const Scene& scene = world.scene;
+  if (scene.kind == SceneKind::Rain && scene.helper->sooty) {  // stops in his tracks and stares at him, not too close
+    const Worker& man = *scene.helper;
+    const int side = w.x < man.x ? -1 : 1;
+    const double p = std::min(1.0, (scene.timer - STRIKE) / 0.3);
+    if (std::fabs(w.x - man.x) < SHOCK) walkTo(w, man.x + side * SHOCK, dt);
+    w.dir = -side;
+    w.hop = scene.phase == ScenePhase::Rain ? 24 * p * (1 - p) : 0;
+    w.timer = 1;
+    w.target = w.x;
+    return;
+  }
   if (scene.phase == ScenePhase::Caught || scene.phase == ScenePhase::Jump) {  // wake him up
     if (walkTo(w, 160 - scene.side * 22, dt)) {
       w.dir = scene.side;
@@ -1426,7 +1442,7 @@ void stepWorld(World& world) {
   stepSurprises(world, job.ticks, ticksLeft);
   for (Worker& w : world.workers) {
     if (w.phase == Phase::Hoist) w.y = approach(w.y, CRANE_TOP, CRANE * DT);
-    else if (w.phase == Phase::Leave) walkTo(w, edgeOf(w.side), DT);
+    else if (w.phase == Phase::Leave) walkTo(w, edgeOf(w.side), w.sooty ? DT * 0.5 : DT);  // struck by lightning: staggers
     else if (w.role == Role::Banger) stepBanger(world, w, DT);
     else if (w.role == Role::Porter || w.role == Role::Medic || w.role == Role::Tidier || w.role == Role::Dancer || w.role == Role::Walker || w.role == Role::Guest) {
       const bool porter = w.role == Role::Porter;

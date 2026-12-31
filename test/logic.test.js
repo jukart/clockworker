@@ -189,6 +189,34 @@ test('all scenes play to the end from many different minutes', t => {
   t.diagnostic(`cat endings: ${JSON.stringify(cat)}`);
 });
 
+test('lightning throws a worker into the air, and he staggers off slowly', () => {
+  const w = worldWithSurprises(600 * 60 + 1);
+  w.surprises.wanted = 'rain';
+  let hop = 0;
+  while (!w.workers.some(x => x.sooty)) L.step(w);
+  const man = w.workers.find(x => x.sooty), x = man.x;
+  while (w.scene) { hop = Math.max(hop, man.hop); L.step(w); if (w.scene) assert.equal(man.x, x); }
+  assert.ok(hop > 6 && man.hop === 0);
+  const other = w.workers.find(o => o.role === 'walker' && o !== man), from = man.x, start = other.x;
+  run(w, 30);
+  assert.ok(Math.abs(Math.abs(other.x - start) - 2 * Math.abs(man.x - from)) < 1e-6);
+});
+
+test('the foreman stops and stares at the one struck by lightning', () => {
+  for (const x of [11, 100, 160, 169, 171, 185, 300]) {
+    const w = worldWithSurprises(600 * 60 + 1), foreman = w.workers[0];
+    w.surprises.wanted = 'rain';
+    while (!w.workers.some(m => m.sooty)) L.step(w);
+    const man = w.workers.find(m => m.sooty);
+    foreman.x = x;
+    run(w, L.TICKS);
+    const stand = foreman.x;
+    assert.ok(Math.abs(stand - man.x) >= 28 && (Math.abs(x - man.x) < 28 || stand === x));
+    assert.equal(foreman.dir, stand < man.x ? 1 : -1);
+    while (w.scene) { assert.ok(foreman.x === stand && !foreman.inside && foreman.hop === 0); L.step(w); }
+  }
+});
+
 test('the alarm ends a surprise and none starts while it rings', () => {
   for (const [name, after] of [['break', 12], ['cat', 12], ['night', 9], ['ufo', 1], ['ufo', 4], ['ufo', 12], ['ufo', 64],
     ['drop', 1], ['drop', 3], ['drop', 4.6], ['drop', 6], ['doze', 2], ['doze', 4.5], ['doze', 8], ['dance', 5], ['rain', 8], ['beer', 5], ['cake', 5], ['pigeon', 1], ['pigeon', 3], ['pigeon', 6], ['clean', 1], ['clean', 3], ['clean', 8]]) {

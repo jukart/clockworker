@@ -387,6 +387,23 @@
       stars(x, top - 4);
     }
 
+    function smoke(x, top) {
+      for (let k = 0; k < 3; k++) {
+        const p = (world.tick + k * 20) % 60;
+        rect(x - 3 + k * 2 + Math.floor(p / 20), top - 2 - Math.floor(p / 4), 2, 2, PAL.G);
+      }
+    }
+
+    function dazed(x, y, flip) { // struck by lightning: sits on the ground, legs stretched out
+      const s = flip ? -1 : 1, top = y - 12;
+      sprite(TORSO_DOWN, x - 6, top + 6, flip, SOOT);
+      headOf(HEAD_BACK, x, top + Math.floor(world.tick / 20) % 2, flip, SOOT);
+      rect(Math.min(x, x + s * 9), y - 3, 10, 3, SOOT.B);
+      rect(x + s * 10 - 1, y - 6, 3, 6, PAL.N);
+      smoke(x, top);
+      stars(x, top - 4);
+    }
+
     function stretcher(x, y, s, loaded) { // s: side of the head
       const part = (from, to, dy, h, c) => rect(s > 0 ? x + from : x - to, y + dy, to - from + 1, h, c);
       part(-17, 17, 0, 1, PAL.N); part(-13, 13, -1, 2, PAL.R);
@@ -583,7 +600,10 @@
 
     function worker(w) {
       if (w.hidden || w.inside) return;
-      const x = Math.round(w.x), y = Math.round(w.y - (w.hop || 0)), flip = w.dir < 0;
+      const zapped = w.sooty && strike >= 0 && strike < 0.7;
+      const sway = zapped ? Math.floor(world.tick / 3) % 2 : w.sooty && w.phase === 'leave' ? [0, 2, 0, -2][Math.floor(world.tick / 12) % 4] : 0;
+      const x = Math.round(w.x) + sway, y = Math.round(w.y - (w.hop || 0)), flip = w.dir < 0;
+      if (w.sooty && strike >= 0.7 && strike < 3.8) { dazed(x, y, flip); return; }
       const raised = w.ladder > 0;
       if (w.role === 'rigger') crane(w, x, y);
       if (raised) ladder(x, L.FLOOR_Y, Math.round(w.ladder));
@@ -604,20 +624,20 @@
       const kick = w.role === 'kicker' && scene && scene.phase === 'kick' && scene.timer % 1.1 < 0.3;
       const floating = w.role === 'foreman' && w.y < L.FLOOR_Y;
       const legs = kick ? KICK : ouch ? CLIMB[0] : floating ? WALK[Math.floor(world.tick / 6) % 2] : climbing ? CLIMB[frame] : w.moving ? WALK[frame] : STAND;
-      const armsUp = w.holding || climbing || working || w.role === 'banger' || w.role === 'lurer' || w.role === 'rigger' || w.role === 'timekeeper' || ouch || wet ||
+      const armsUp = w.holding || climbing || working || w.role === 'banger' || w.role === 'lurer' || w.role === 'rigger' || w.role === 'timekeeper' || ouch || wet || zapped ||
         (dancing && Math.floor(scene.timer * 2) % 2 === 1) || (w.role === 'dozer' && w.y < L.FLOOR_Y) ||
         (treat && scene.name === 'cake' && scene.phase === 'toast');
       const bob = w.moving && !climbing ? frame : 0;
       const top = y - 17 + bob;
 
-      const dirt = w.sooty ? SOOT : w.role === 'medic' ? MEDIC : PAL;
+      const dirt = zapped && Math.floor(world.tick / 4) % 2 ? MEDIC : w.sooty ? SOOT : w.role === 'medic' ? MEDIC : PAL;
       sprite(legs, x - 6, y - 5, flip, rest && !w.sooty ? SLIPPERS : dirt);
       sprite(armsUp ? TORSO_UP : TORSO_DOWN, x - 6, top + 6, flip, dirt === PAL ? torso : dirt);
       headOf(w.dizzy > 0 ? HEAD_BACK : w.role === 'sleeper' ? HEAD_SLEEPY : w.lookUp ? HEAD_UP : HEAD, x, top, flip, dirt);
       if (armsUp) {
         const reach = working ? Math.floor(w.timer * 10) % 2 * 2 : climbing && !w.holding ? frame * 3 : 0;
         const l = 9 - reach, r = 7 + reach;
-        const sleeve = raincoats ? PAL.Y : PAL.W;
+        const sleeve = dirt !== PAL ? dirt.W : raincoats ? PAL.Y : PAL.W;
         rect(x - 5, top - 1 + (9 - l), 2, l, sleeve); rect(x - 5, top - 2 + (9 - l), 2, 2, PAL.S);
         rect(x + 3, top - 1 + (9 - r), 2, r, sleeve); rect(x + 3, top - 2 + (9 - r), 2, 2, PAL.S);
       }
@@ -633,10 +653,8 @@
       if (treat && scene.phase !== 'bring' && (w.role === 'guest' || w.role === 'foreman')) enjoy(w, x, top, flip);
       if (ouch) { if (scene.timer < 0.7) text5x7('!', x - 2, top - 18, C.alert); else stars(x, top - 12); }
       if (wet) umbrella(x, top, w.role === 'foreman' ? C.ladder : DISCO[w.digit]);
-      if (w.sooty) for (let k = 0; k < 3; k++) { // still smoking
-        const p = (world.tick + k * 20) % 60;
-        rect(x - 3 + k * 2 + Math.floor(p / 20), top - 2 - Math.floor(p / 4), 2, 2, PAL.G);
-      }
+      if (w.role === 'foreman' && strike >= 0 && strike < 1.5) text5x7('!', x - 2, top - 26, C.alert); // what a shock
+      if (w.sooty && !zapped) { smoke(x, top); stars(x, top - 4); } // still smoking and dizzy
       if (w.role === 'sleeper') { // a coffee, now and then a sip or a big yawn
         const s = flip ? -1 : 1, t = (world.tick + w.digit * 131) % 480;
         const sip = !w.moving && t < 80, yawn = !w.moving && t >= 240 && t < 330;
