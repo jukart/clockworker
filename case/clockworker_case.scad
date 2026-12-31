@@ -9,7 +9,7 @@ placed = false;     // true: export a part where it sits in the assembly (for ch
 
 /* [Fit: change these if something is tight or loose] */
 clearance = 0.25;   // gap between parts that plug together
-speaker_d = 40;     // diameter of the round speaker
+speaker_d = 20;     // diameter of the round speaker
 screw_pilot = 2.6;  // M3 screwing straight into plastic; use 4.1 for heat-set inserts
 usb_y0 = -9.5;      // USB opening, wide enough for micro-USB and USB-C boards
 usb_y1 = 17.3;
@@ -28,7 +28,7 @@ cav = [-44.3, 43.6, -34.5, 25.5];
 win = [2.6, 0, 60.9, 46.2];               // screen window: centre and size
 boot_btn = [29.65, -20.2];
 ldr = [38.15, 13.65, 4, 6.5];              // light sensor opening: centre and size
-spk = [0, -9];
+spk = [0, -15.5];                          // behind the trousers with the whole speaker
 head_z = -7.5; pin_z = -13; // the head is fixed to the back only, so the case still opens
 bum_y = -11; waist = -1;
 boot_x = 27; boot_lift = 9; body_shift = -12;
@@ -66,9 +66,9 @@ module front() {
 }
 
 module grille() { // only where the trousers are, so the sound comes out of them
-  for (i = [-6 : 6], j = [-6 : 6]) {
-    p = [i * 4.4 + (j % 2) * 2.2, spk[1] + j * 3.8];
-    if (norm(p - spk) < 16 && p[1] < waist - 4 && abs(p[0]) > 2) translate(p) circle(d = 2.6, $fn = 16);
+  for (i = [-6 : 6], j = [-6 : 6]) { // and only inside the speaker ring, so no sound leaks past the speaker
+    p = [i * 3.6 + (j % 2) * 1.8, spk[1] + j * 3.1];
+    if (norm(p - spk) < speaker_d / 2 - 2.2 && p[1] < waist - 4 && abs(p[0]) > 1.7) translate(p) circle(d = 2.2, $fn = 16);
   }
 }
 

@@ -101,7 +101,7 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 
 ## Case
 
-- 3D-printable construction worker in `case/`, with openings for the light sensor and the BOOT button, room for a 40 mm speaker, and a radio on his side with the touch pen as its antenna.
+- 3D-printable construction worker in `case/`, with openings for the light sensor and the BOOT button, room for a 20 mm speaker, and a radio on his side with the touch pen as its antenna.
 
 # Open ideas
 

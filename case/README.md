@@ -29,7 +29,8 @@ Orange, white, skin, blue and black are enough:
 Every part has a single colour, so no multi-colour printer is needed.
 
 You also need: 4 screws M3 x 16 (not longer), super glue, rubber feet (under the base, or beside the slots in the soles) and, for the alarm,
-an 8 ohm speaker, 40 mm round and at most 12 mm deep, with a 1.25 mm 2-pin plug.
+an 8 ohm speaker, 20 mm round and at most 12 mm deep, on a cable with an MX1.25 2-pin plug (not JST SH, that is 1.0 mm).
+For another size, up to 32 mm, change `speaker_d` at the top of the model, run `build.sh` and print `rear` and `trousers` again.
 
 ## Print first
 
