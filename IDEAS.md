@@ -57,7 +57,7 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 ## Weather on site
 
 - Real weather for a town of your choice, refreshed every 15 minutes, with an icon and the temperature next to the small clock.
-- Sun, or moon and stars; passing clouds; fog; rain with yellow raincoats; thunderstorms with lightning; snow that settles on the digits and the ground.
+- Sun, or moon and stars; passing clouds; fog; rain with long yellow raincoats and hoods; thunderstorms with lightning; snow that settles on the digits and the ground.
 - While it rains or snows, the rain shower gag is skipped. Without a connection the weather disappears after two hours instead of showing old data.
 - The data comes from Open-Meteo.com (free for non-commercial use, no account). The service receives the town and its position. Without a town nothing is sent.
 

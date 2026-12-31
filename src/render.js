@@ -45,6 +45,10 @@
     '...VVVVV....',
     '...KKKKK....',
   ];
+  // Raincoat down to the knees; sitting down only the first 6 rows show. The hood hangs from under the helmet.
+  const COAT_DOWN = ['..OYYYYYO...', '.YYYYOYYYY..', '.YOYYKYYOY..', '.SOYYOYYOS..', '..YYYKYYY...', '..YYYOYYY...', '.YYYYKYYYY..', '.OOOOOOOOO..'];
+  const COAT_UP = ['...YYYYY....', '..YYYOYYY...', '..YYYKYYY...', '..YYYOYYY...', '..YYYKYYY...', '..YYYOYYY...', '.YYYYKYYYY..', '.OOOOOOOOO..'];
+  const HOOD = ['.Y..........', '.YY.........', '.YYO........', '.YYO........', '.YYO........'];
   const STAND = ['...BBBBB....', '...BB.BB....', '...BB.BB....', '...BB.BB....', '...NN.NNN...'];
   const WALK = [
     ['...BBBBB....', '..BBB.BBB...', '..BB...BB...', '.NB.....BB..', '.N......NN..'],
@@ -121,7 +125,6 @@
   };
   const PAW = ['N.N.', 'NNN.', '.N..'];
   const SOOT = { ...PAL, Y: PAL.K, O: PAL.N, V: PAL.K, W: PAL.N, B: PAL.K, N: PAL.K }; // scorched helmet and clothes
-  const RAINCOAT = { ...PAL, V: PAL.Y, W: PAL.Y };
   const WEATHER_ICONS = { // 9x8
     sun: [C.alert, '....#....', '.#.....#.', '...###...', '#.#####.#', '..#####..', '...###...', '.#.....#.', '....#....'],
     moon: [C.lit, '...###...', '..###....', '.###.....', '.###.....', '.###.....', '.####...#', '..######.', '...####..'],
@@ -256,7 +259,7 @@
     }
 
     const weather = world.weather, sky = weather ? weather.kind : '';
-    const raincoats = sky === 'rain' || sky === 'thunder', torso = raincoats ? RAINCOAT : PAL;
+    const raincoats = sky === 'rain' || sky === 'thunder';
     const rest = L.resting(world);
     const december = date.month === 11;
     const treat = world.scene && (world.scene.name === 'beer' || world.scene.name === 'cake');
@@ -380,8 +383,9 @@
 
     function injured(x, y, flip) { // sits on the ground, one foot in a thick bandage
       const s = flip ? -1 : 1, top = y - 12;
-      sprite(TORSO_DOWN, x - 6, top + 6, flip, torso);
+      sprite(raincoats ? COAT_DOWN.slice(0, 6) : TORSO_DOWN, x - 6, top + 6, flip);
       headOf(HEAD, x, top, flip);
+      if (raincoats) sprite(HOOD, x - 6, top + 1, flip);
       rect(Math.min(x, x + s * 9), y - 3, 10, 3, PAL.B);
       rect(x + s * 10 - 2, y - 6, 5, 6, PAL.R); rect(x + s * 10 - 2, y - 4, 5, 1, PAL.G);
       stars(x, top - 4);
@@ -496,8 +500,9 @@
 
     function seated(x, y, flip, head, nod, swing) { // feet dangling from whatever is at height y
       const top = y - 12;
-      sprite(TORSO_UP, x - 6, top + 6, flip, torso);
+      sprite(raincoats ? COAT_UP.slice(0, 6) : TORSO_UP, x - 6, top + 6, flip);
       headOf(head, x, top + nod, flip);
+      if (raincoats) sprite(HOOD, x - 6, top + nod + 1, flip);
       rect(x - 4, y - 1, 8, 2, PAL.B);
       for (const k of [0, 1]) {
         const lx = x - 4 + k * 5, fy = k === swing ? 1 : 0;
@@ -632,8 +637,10 @@
 
       const dirt = zapped && Math.floor(world.tick / 4) % 2 ? MEDIC : w.sooty ? SOOT : w.role === 'medic' ? MEDIC : PAL;
       sprite(legs, x - 6, y - 5, flip, rest && !w.sooty ? SLIPPERS : dirt);
-      sprite(armsUp ? TORSO_UP : TORSO_DOWN, x - 6, top + 6, flip, dirt === PAL ? torso : dirt);
+      const coat = raincoats && dirt === PAL;
+      sprite(coat ? (armsUp ? COAT_UP : COAT_DOWN) : armsUp ? TORSO_UP : TORSO_DOWN, x - 6, top + 6, flip, dirt);
       headOf(w.dizzy > 0 ? HEAD_BACK : w.role === 'sleeper' ? HEAD_SLEEPY : w.lookUp ? HEAD_UP : HEAD, x, top, flip, dirt);
+      if (coat) sprite(HOOD, x - 6, top + 1, flip);
       if (armsUp) {
         const reach = working ? Math.floor(w.timer * 10) % 2 * 2 : climbing && !w.holding ? frame * 3 : 0;
         const l = 9 - reach, r = 7 + reach;

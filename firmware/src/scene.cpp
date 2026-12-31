@@ -24,6 +24,10 @@ const char* const HEAD_SLEEPY[] = {"...YYYYY....", "..YYYYYYY...", "..OOOOOOOOO.
 const char* const KICKING[] = {"...BBBBB....", "...BB.BBBB..", "...BB...BBN.", "...BB.....N.", "...NN......."};
 const char* const TORSO_DOWN[] = {"..WVVVVVW...", ".WWVWWVVWW..", ".W.VVVVV.W..", ".S.VWWVV.S..", "...VVVVV....", "...KKKKK...."};
 const char* const TORSO_UP[] = {"...VVVVV....", "...VWWVV....", "...VVVVV....", "...VWWVV....", "...VVVVV....", "...KKKKK...."};
+// Raincoat down to the knees; sitting down only the first 6 rows show. The hood hangs from under the helmet.
+const char* const COAT_DOWN[] = {"..OYYYYYO...", ".YYYYOYYYY..", ".YOYYKYYOY..", ".SOYYOYYOS..", "..YYYKYYY...", "..YYYOYYY...", ".YYYYKYYYY..", ".OOOOOOOOO.."};
+const char* const COAT_UP[] = {"...YYYYY....", "..YYYOYYY...", "..YYYKYYY...", "..YYYOYYY...", "..YYYKYYY...", "..YYYOYYY...", ".YYYYKYYYY..", ".OOOOOOOOO.."};
+const char* const HOOD[] = {".Y..........", ".YY.........", ".YYO........", ".YYO........", ".YYO........"};
 const char* const STAND[] = {"...BBBBB....", "...BB.BB....", "...BB.BB....", "...BB.BB....", "...NN.NNN..."};
 const char* const WALKING[2][5] = {
     {"...BBBBB....", "..BBB.BBB...", "..BB...BB...", ".NB.....BB..", ".N......NN.."},
@@ -104,13 +108,12 @@ void rect(int x, int y, int w, int h, uint8_t color) {
   }
 }
 
-enum class Look : uint8_t { Normal, Sooty, Santa, Raincoat, Nightcap, Slippers, Medic };
+enum class Look : uint8_t { Normal, Sooty, Santa, Nightcap, Slippers, Medic };
 bool rest = false;  // set by drawClock
 bool raincoats = false;  // set by drawClock
 bool december = false;  // set by drawClock
 
 uint8_t spriteColor(char c, Look look) {
-  if (look == Look::Raincoat && (c == 'V' || c == 'W')) return Yellow;
   if (look == Look::Medic && (c == 'Y' || c == 'V')) return Pale;
   if (look == Look::Medic && (c == 'O' || c == 'W' || c == 'B')) return Grey;
   if (look == Look::Nightcap && c == 'Y') return Trousers;
@@ -446,8 +449,9 @@ void enjoy(const Scene& scene, const Worker& w, int x, int top, bool flip) {  //
 
 void seated(int x, int y, bool flip, const char* const* head, int nod, int swing) {  // feet dangling from height y
   const int top = y - 12;
-  sprite(TORSO_UP, 6, x - 6, top + 6, flip, raincoats ? Look::Raincoat : Look::Normal);
+  sprite(raincoats ? COAT_UP : TORSO_UP, 6, x - 6, top + 6, flip);
   headOf(head, x, top + nod, flip);
+  if (raincoats) sprite(HOOD, 5, x - 6, top + nod + 1, flip);
   rect(x - 4, y - 1, 8, 2, Trousers);
   for (int k = 0; k < 2; k++) {
     const int lx = x - 4 + k * 5, fy = k == swing;
@@ -683,8 +687,9 @@ void snowOn(int cx, int y, bool vertical) {  // settled on a bar whose top edge 
 
 void injured(const World& world, int x, int y, bool flip) {  // sits on the ground, one foot in a thick bandage
   const int s = flip ? -1 : 1, top = y - 12;
-  sprite(TORSO_DOWN, 6, x - 6, top + 6, flip, raincoats ? Look::Raincoat : Look::Normal);
+  sprite(raincoats ? COAT_DOWN : TORSO_DOWN, 6, x - 6, top + 6, flip);
   headOf(HEAD, x, top, flip);
+  if (raincoats) sprite(HOOD, 5, x - 6, top + 1, flip);
   rect(std::min(x, x + s * 9), y - 3, 10, 3, Trousers);
   rect(x + s * 10 - 2, y - 6, 5, 6, Pale);
   rect(x + s * 10 - 2, y - 4, 5, 1, Grey);
@@ -785,8 +790,11 @@ void worker(const World& world, const Worker& w) {
          : ouch     ? CLIMBING[0]
          : floating ? WALKING[world.tick / 6 % 2]
          : climbing ? CLIMBING[step] : w.moving ? WALKING[step] : STAND, 5, x - 6, y - 5, flip, rest && !w.sooty ? Look::Slippers : dirt);
-  sprite(armsUp ? TORSO_UP : TORSO_DOWN, 6, x - 6, top + 6, flip, raincoats && dirt == Look::Normal ? Look::Raincoat : dirt);
+  const bool coat = raincoats && dirt == Look::Normal;
+  if (coat) sprite(armsUp ? COAT_UP : COAT_DOWN, 8, x - 6, top + 6, flip);
+  else sprite(armsUp ? TORSO_UP : TORSO_DOWN, 6, x - 6, top + 6, flip, dirt);
   headOf(w.dizzy > 0 ? HEAD_BACK : w.role == Role::Sleeper ? HEAD_SLEEPY : w.lookUp ? HEAD_UP : HEAD, x, top, flip, dirt);
+  if (coat) sprite(HOOD, 5, x - 6, top + 1, flip);
   if (armsUp) {
     const int reach = working ? static_cast<int>(w.timer * 10) % 2 * 2 : climbing && !w.holding ? step * 3 : 0;
     const int l = 9 - reach, r = 7 + reach;
