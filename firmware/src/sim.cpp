@@ -77,7 +77,7 @@ int planJobs(uint8_t from, uint8_t to, const uint8_t (&segs)[N], Job* jobs) {
 int craneX(int digit, int seg) { return DIGIT_X[digit] + SEGMENTS[seg].ladder; }
 int craneY(int seg) { return seg == 0 ? DIGIT_Y : DIGIT_Y + SEGMENTS[seg].cy + 12; }
 
-// Delays = ticks before the crane worker and the ladder crew set off, so that both finish together
+// Delays = ticks before the crane worker and the ladder crew set off
 void startCrew(World& world, int digit, uint8_t goal, bool late, int craneDelay, int ladderDelay) {
   Crew& crew = world.crews[digit];
   crew = Crew();
@@ -273,7 +273,6 @@ void stepCrew(World& world, Crew& crew) {
 }
 
 // Ticks from a crew's start until its last piece is on or off the wall, by dry run.
-// Whoever is quicker, crane or ladder, waits for the difference.
 struct Lead { uint16_t ticks, craneDelay, ladderDelay; };
 Lead planLead(int digit, uint8_t from, uint8_t to) {
   if (from == to) return {0, 0, 0};
@@ -291,6 +290,13 @@ Lead planLead(int digit, uint8_t from, uint8_t to) {
     const int open = scratch.masks[digit] ^ to;
     if (!craneDone && !(open & UPPER)) craneDone = n;
     if (!ladderDone && !(open & ~UPPER)) ladderDone = n;
+  }
+  // Crane and ladder do not finish together, that would look rehearsed: one of them is done 1.3 to 3.7 s
+  // earlier. Who and how much depends on the change, so it stays predictable.
+  if ((from ^ to) & UPPER && (from ^ to) & ~UPPER) {
+    const int mix = digit * 5 + from * 3 + to, gap = 80 + mix % 5 * 35;
+    (mix % 2 ? craneDone : ladderDone) += gap;
+    n = std::max(craneDone, ladderDone);
   }
   const Lead lead = {static_cast<uint16_t>(n), static_cast<uint16_t>(n - craneDone), static_cast<uint16_t>(n - ladderDone)};
   cache[key] = lead;
@@ -1417,6 +1423,8 @@ void stepWorld(World& world) {
   int now[4], next[4];
   digitsOf(minutes, now);
   digitsOf((minutes + 1) % 1440, next);
+  bool building = false;  // a crew may break up as it fits the last piece
+  for (const Crew& c : world.crews) building = building || (c.active && !c.late);
   for (Worker& w : world.workers) w.moving = false;
   stepAlarm(world);
   stepTimer(world);
@@ -1459,9 +1467,10 @@ void stepWorld(World& world) {
     }
     if (w.role == Role::Foreman) {
       stepForeman(world, w, site, next, DT);
-      if (ticksLeft == 1 && !heldByUfo(world, w))  // the last piece has just gone on, right on time
-        for (const Crew& c : world.crews)
-          if (c.active && !c.late) w.check = CHECK_TIME;
+      if (ticksLeft == 1 && !heldByUfo(world, w) && building) {  // the last piece has just gone on, right on time
+        w.check = CHECK_TIME;
+        w.lookUp = true;
+      }
     }
     w.anim = w.moving ? w.anim + DT : 0;
   }

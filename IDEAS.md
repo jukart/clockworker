@@ -21,6 +21,7 @@ Built and tested in the browser and in simulation. The firmware runs on the real
 - **Carriers** bring missing pieces and take away spare ones.
 - **Crane worker** rides in on the hook and does the upper half: the top bar and the two upper side pieces. He swings from one to the next and reuses a piece where he can.
 - Pieces are carried lying down. A side piece is turned upright on its way to its place, and back again when it is taken off.
+- Crane and ladder crew never finish in the same moment: one of them is done 1 to 4 seconds earlier, and the last piece goes on exactly on time.
 - **Foreman** goes to the biggest job, watches, and ticks it off when it is done. In between he has an office to go to.
 
 ## Alarm

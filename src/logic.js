@@ -108,7 +108,7 @@
     return world.seed / 65536;
   }
 
-  // Delays = ticks before the crane worker and the ladder crew set off, so that both finish together
+  // Delays = ticks before the crane worker and the ladder crew set off
   function startCrew(world, digit, goal, late, craneDelay, ladderDelay) {
     const side = digit < 2 ? -1 : 1; // which edge this crew uses
     const edge = side < 0 ? -OFFSCREEN : SCREEN_W + OFFSCREEN;
@@ -275,7 +275,8 @@
 
   // Ticks from a crew's start until its last piece is on or off the wall.
   // Found by a dry run, which is exact because the simulation is deterministic.
-  // Whoever is quicker, crane or ladder, waits for the difference.
+  // Crane and ladder do not finish together, that would look rehearsed: one of them is done 1.3 to 3.7 s
+  // earlier. Who and how much depends on the change, so it stays predictable.
   const leadCache = {};
   function planLead(digit, from, to) { // { ticks, craneDelay, ladderDelay }
     if (from === to) return { ticks: 0, craneDelay: 0, ladderDelay: 0 };
@@ -292,6 +293,11 @@
         const open = scratch.masks[digit] ^ to;
         if (!craneDone && !(open & upper)) craneDone = n;
         if (!ladderDone && !(open & ~upper)) ladderDone = n;
+      }
+      if ((from ^ to) & upper && (from ^ to) & ~upper) {
+        const mix = digit * 5 + from * 3 + to, gap = 80 + mix % 5 * 35;
+        if (mix % 2) craneDone += gap; else ladderDone += gap;
+        n = Math.max(craneDone, ladderDone);
       }
       leadCache[key] = { ticks: n, craneDelay: n - craneDone, ladderDelay: n - ladderDone };
     }
@@ -1246,6 +1252,7 @@
     const minutes = Math.floor(world.tick / MINUTE);
     const ticksLeft = MINUTE - world.tick % MINUTE;
     const now = digitsOf(minutes), next = digitsOf((minutes + 1) % 1440);
+    const building = world.crews.some(c => c && !c.late); // a crew may break up as it fits the last piece
     for (const w of world.workers) w.moving = false;
     stepAlarm(world);
     stepTimer(world);
@@ -1285,7 +1292,7 @@
       if (w.role === 'foreman') {
         stepForeman(world, w, site, next, dt);
         // The last piece has just gone on, right on time
-        if (ticksLeft === 1 && !heldByUfo(world, w) && world.crews.some(c => c && !c.late)) w.check = CHECK_TIME;
+        if (ticksLeft === 1 && !heldByUfo(world, w) && building) { w.check = CHECK_TIME; w.lookUp = true; }
       }
       w.anim = w.moving ? w.anim + dt : 0;
     }

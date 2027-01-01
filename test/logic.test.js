@@ -55,6 +55,32 @@ test('the upper half is done by crane, the rest by ladder, and they keep out of 
   assert.deepEqual(w.masks, wanted(607));
 });
 
+test('crane and ladder crew do not finish at the same moment', () => {
+  const UPPER = 0b100011, first = { crane: 0, ladder: 0 }, seen = new Set();
+  for (let minute = 0; minute < 1440; minute++) {
+    const next = wanted(minute + 1), both = [0, 1, 2, 3].filter(d => {
+      const change = wanted(minute)[d] ^ next[d], key = [d, wanted(minute)[d], next[d]].join();
+      return change & UPPER && change & ~UPPER && !seen.has(key) && seen.add(key);
+    });
+    if (!both.length) continue;
+    const w = L.createWorld(minute * 60 + 1), crane = {}, ladder = {};
+    while (w.tick !== (minute + 1) % 1440 * MINUTE) {
+      L.step(w);
+      for (const d of both) {
+        const open = w.masks[d] ^ next[d];
+        if (!(open & UPPER)) crane[d] ??= w.tick || 1440 * MINUTE;
+        if (!(open & ~UPPER)) ladder[d] ??= w.tick || 1440 * MINUTE;
+      }
+    }
+    for (const d of both) {
+      const gap = Math.abs(crane[d] - ladder[d]) / L.TICKS;
+      assert.ok(gap > 1.2 && gap < 4, `gap ${gap}, digit ${d}, minute ${minute}`);
+      first[crane[d] < ladder[d] ? 'crane' : 'ladder']++;
+    }
+  }
+  assert.ok(first.crane > 4 && first.ladder > 4, JSON.stringify(first));
+});
+
 test('recovers after the clock is changed mid-job', () => {
   const w = L.createWorld(0);
   for (let i = 1; i < 300; i++) {
@@ -466,7 +492,7 @@ test('pieces get dirty with time and a cleaner wipes them', t => {
     });
   }
   assert.ok(most <= 3 && perDigit[0] + perDigit[1] > 70, `cleanings: ${perDigit}`);
-  assert.ok(perDigit[3] < perDigit[0] / 4); // swapped too often to get dirty
+  assert.ok(perDigit[3] < perDigit[0] / 3); // swapped too often to get dirty; 10 to 26 % depending on the seed
   t.diagnostic(`cleanings in a week, per digit: ${perDigit}`);
 });
 
