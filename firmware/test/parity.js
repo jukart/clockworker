@@ -122,6 +122,7 @@ if (mode === 'day') { // state of every worker at every tick
   [[0, 24, true], [0, -9, false], [3, 8, true], [45, 0, true], [63, 12, true], [73, -12, true], [95, 19, false]].forEach(([code, temp, day], n) => {
     const s = L.createWorld(35970 + n * 660); // each kind of weather, with a scene
     s.weather = { kind: L.weatherKind(code), temp, day };
+    s.wifi = n % 4;
     s.surprises = L.createSurprises(n);
     s.surprises.wanted = ['break', 'rain', 'night', 'cat', 'rain', 'rain', 'ufo'][n];
     for (let k = 0; k < 5400; k++) { L.step(s); addState(s); if (k % 7 === 0) addFrame(s, frames++); }

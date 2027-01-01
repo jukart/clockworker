@@ -37,6 +37,10 @@ const char* const CLIMBING[2][5] = {
     {"...BBBBB....", "...BB.BB....", "...NN.BB....", "......BB....", "......NN...."}};
 const char* const BELL[] = {"....#....", "...###...", "..#####..", "..#####..", "..#####..", ".#######.", "#########", "....#...."};
 
+// Wi-Fi: each part lights up from that signal level on; x = the cross when there is no connection
+const char* const WIFI[] = {"...33333...", ".33.....33.", "3...222...3", "..22...22..", ".....1.....", "....111....", ".....1....."};
+const char* const WIFI_OFF[] = {"x...x", ".x.x.", "..x..", ".x.x.", "x...x"};
+
 // 16px wide, facing right; C = coat, T = stripes
 const char* const CAT_WALK[2][8] = {
     {".T..........C.C.", ".C.........CCCC.", ".C.........CKCCW", "..CTCCTCCTCCCWW.", "..CCCCCCCCCCCW..", "..CCCCCCCCCCC...", "..CC.C...C.CC...", "..C...C.C...C..."},
@@ -216,6 +220,16 @@ void alarmStatus(const World& world) {
   char s[16];
   snprintf(s, sizeof s, "%02d:%02d", minutes / 60, minutes % 60);
   text(s, 275, 41, color);
+}
+
+void wifiStatus(int level) {  // between the small clock and the alarm; 0 = no connection, 1-3 = signal
+  for (int j = 0; j < 7; j++)
+    for (int i = 0; i < 11; i++)
+      if (WIFI[j][i] != '.') rect(232 + i, 40 + j, 1, 1, WIFI[j][i] - '0' <= level ? Pale : Floor);
+  if (level) return;
+  for (int j = 0; j < 5; j++)
+    for (int i = 0; i < 5; i++)
+      if (WIFI_OFF[j][i] == 'x') rect(239 + i, 43 + j, 1, 1, Vest);
 }
 
 void ladder(int x, int height) {
@@ -1065,6 +1079,7 @@ void drawClock(const World& world, int seconds, const Date& date) {
   }
   smallTime(seconds);
   if (world.alarm) alarmStatus(world);
+  if (world.wifi >= 0) wifiStatus(world.wifi);
   if (sky != WeatherKind::None) temperature(world.weather);
 
   office(world);

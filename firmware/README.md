@@ -44,6 +44,7 @@ the old network stays stored until the new one works. Holding the BOOT button fo
 ## Use
 
 - Tap the screen: menu with alarm (WECKER: once, daily, Monday to Friday or weekends), timer (TIMER), brightness (HELLIGKEIT), weather (WETTER), birthdays (GEBURTSTAGE) and Wi-Fi (WLAN). Holding + or - counts faster.
+- The Wi-Fi symbol next to the small clock shows the signal in three steps (strong from -67 dBm, medium from -78 dBm). A red cross means no connection; the clock keeps running and tries again every minute.
 - While ringing: tap = snooze 5 minutes, hold = off. Holding also cancels a snooze.
 - A snoozed or ringing alarm survives a power cut, and one that came due during it is made up for. The clock first needs the time from the internet again; if the alarm is overdue by then, it rings at once, up to half an hour late.
 - When the timer is up: a tap anywhere stops it.

@@ -100,6 +100,7 @@
     <option value="95 19 1">Gewitter</option>
   </select></label>
   <span id="place"></span>
+  <label>WLAN-Symbol <select id="wifi"><option value="">Echt</option><option value="3">Stark</option><option value="2">Mittel</option><option value="1">Schwach</option><option value="0">Getrennt</option></select></label>
 </form>
 <p id="credit">Wetterdaten: <a href="https://open-meteo.com/">Open-Meteo.com</a></p>
 <script src="src/logic.js"></script>
@@ -433,6 +434,7 @@
     const { seconds: shown, date } = shownNow();
     updateBirthday(date);
     world.weather = currentWeather();
+    world.wifi = Number($('wifi').value || (navigator.onLine ? 3 : 0)); // a browser does not know the signal
     let behind = Math.floor(shown * Clockworker.TICKS) - world.tick;
     if (behind < -DAY / 2 * Clockworker.TICKS) behind += DAY * Clockworker.TICKS; // midnight
     // Catch up tick by tick; after a long sleep or a clock change, start afresh.

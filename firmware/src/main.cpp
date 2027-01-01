@@ -384,6 +384,16 @@ static WifiInfo wifiInfo() {
   return n;
 }
 
+static int wifiLevel() {  // for the symbol; the signal is only read now and then, so that it does not flicker
+  static int level = 0;
+  static uint32_t readAt = 0;
+  if (WiFi.status() != WL_CONNECTED) return level = 0;
+  if (level && millis() - readAt < 5000) return level;
+  readAt = millis();
+  const int rssi = WiFi.RSSI();
+  return level = rssi >= -67 ? 3 : rssi >= -78 ? 2 : 1;
+}
+
 // Changing the network while the clock runs. A new network overwrites the stored one as soon
 // as it is entered, even with a wrong password, so the old one is kept here to go back to.
 static String oldName, oldPassword;
@@ -541,6 +551,7 @@ void loop() {
   world.weekday = local.tm_wday;
   const WeatherInfo weather = weatherInfo();
   world.weather = weather.now;
+  world.wifi = wifiLevel();
 
   handleTouch();
   rememberRing(tv.tv_sec);

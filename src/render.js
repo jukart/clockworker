@@ -90,6 +90,10 @@
 
   const BELL = ['....#....', '...###...', '..#####..', '..#####..', '..#####..', '.#######.', '#########', '....#....'];
 
+  // Wi-Fi: each part lights up from that signal level on; x = the cross when there is no connection
+  const WIFI = ['...33333...', '.33.....33.', '3...222...3', '..22...22..', '.....1.....', '....111....', '.....1.....'];
+  const WIFI_OFF = ['x...x', '.x.x.', '..x..', '.x.x.', 'x...x'];
+
   // 16px wide, facing right; C = coat, T = stripes, W = white, K = eye
   const CAT = {
     walk: [
@@ -283,6 +287,11 @@
         if (p === '#') rect(262 + i + swing, 40 + j, 1, 1, color);
       }));
       text5x7(`${d[0]}${d[1]}:${d[2]}${d[3]}`, 275, 41, color);
+    }
+
+    function wifiStatus(level) { // between the small clock and the alarm; 0 = no connection, 1-3 = signal
+      WIFI.forEach((row, j) => [...row].forEach((p, i) => { if (p !== '.') rect(232 + i, 40 + j, 1, 1, p <= level ? C.small : C.floor); }));
+      if (!level) WIFI_OFF.forEach((row, j) => [...row].forEach((p, i) => { if (p === 'x') rect(239 + i, 43 + j, 1, 1, PAL.V); }));
     }
 
     function congratulations() {
@@ -806,6 +815,7 @@
     dateLine();
     smallTime();
     alarmStatus();
+    if (world.wifi >= 0) wifiStatus(world.wifi);
     if (weather) temperature();
 
     office();

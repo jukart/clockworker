@@ -96,6 +96,7 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 - **Settings on the touchscreen:** alarm (WECKER), timer (TIMER), brightness (HELLIGKEIT), weather (WETTER), birthdays (GEBURTSTAGE), Wi-Fi (WLAN) and cleanliness (SAUBERKEIT), with a keyboard for the town and the names.
 - **Automatic dimming** with the light sensor. Day and night brightness and the darkness limit are adjustable.
 - **Time from the internet**, including summer time.
+- **Wi-Fi symbol** next to the small clock: one to three parts for the signal, a red cross without a connection.
 - **Wi-Fi setup by phone.** When changing networks, the old one is kept if the new one does not connect.
 - **BOOT button:** a short press plays the next surprise, holding it for 3 seconds forgets the Wi-Fi network.
 

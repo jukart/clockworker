@@ -165,6 +165,7 @@ int main(int, char** argv) {
     s.weather.kind = weatherKind(weathers[n][0]);
     s.weather.temp = weathers[n][1];
     s.weather.day = weathers[n][2];
+    s.wifi = n % 4;
     startSurprises(surprises, n);
     surprises.wanted = scenes[n];
     s.surprises = &surprises;

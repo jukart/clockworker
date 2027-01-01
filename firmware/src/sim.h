@@ -158,6 +158,7 @@ struct World {
   Surprises* surprises = nullptr;
   Timer* timer = nullptr;
   Weather weather;
+  int wifi = -1;  // for the symbol: -1 = not shown, 0 = no connection, 1-3 = signal
   Scene scene;
   World() = default;
   World(const World&) = delete;
