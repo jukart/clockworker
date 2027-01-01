@@ -541,25 +541,34 @@ void pigeon(const Scene& s) {
   if (s.phase == ScenePhase::Sit && s.timer > 0.5) text("GURR", x - 11, y - 18, Pale);
 }
 
-void cleaning(const World& world, const Worker& w, int x, int y, int top) {  // bucket, sponge on a pole, foam
+// Bucket, sponge on a pole, foam. The sponge stands in the bucket, until he puts that down and takes the sponge up the ladder.
+void cleaning(const World& world, const Worker& w, int x, int y, int top) {
   const Scene& s = world.scene;
   const int t = world.tick;
-  const bool down = w.ladder > 0;
-  const int bx = down ? x + 14 : x + (w.dir < 0 ? -12 : 5), by = down ? FLOOR_Y - 8 : y - 9;
+  const auto between = [](double a, double b, double p) { return a + (b - a) * p; };
+  const auto part = [](double v) { return std::min(1.0, std::max(0.0, v)); };
+  const double put = part(w.ladder / 18), taken = part((w.ladder - 18) / 18);  // while the ladder goes up, and back as it comes down
+  const int bx = roundOf(between(x + (w.dir < 0 ? -12 : 5), x + 14, put)), by = roundOf(between(y - 9, FLOOR_Y - 8, put));
+  const double hx = between(bx + 4, x + w.dir * 4, taken), hy = between(by, top - 1, taken);  // lower end of the pole
+  double px = between(bx + 4, x + w.dir * 9, taken), py = between(by - 15, top - 9, taken);
+  double wiping = 0;
+  if (s.phase == ScenePhase::Scrub && w.phase == Phase::Work) {
+    const Segment& g = SEGMENTS[s.spot];
+    const int p = t % 40, sway = roundOf(p < 20 ? p * 1.6 - 16 : 48 - p * 1.6);
+    wiping = part(std::min(w.timer, 1.1 - w.timer) / 0.2);  // reaches over, and back at the end
+    px = between(px, DIGIT_X[s.digit] + g.cx + (g.vertical ? 0 : sway), wiping);
+    py = between(py, DIGIT_Y + g.cy + (g.vertical ? sway : 0), wiping);
+  }
+  for (int i = 0; i <= 12; i++) rect(roundOf(hx + (px - hx) * i / 12), roundOf(hy + (py - hy) * i / 12), 2, 2, Brown);
+  const int sx = roundOf(px), sy = roundOf(py);
+  if (wiping == 1)
+    for (int i = 0; i < 7; i++) rect(sx - 8 + (i * 5 + t / 8) % 16, sy - 5 + (i * 7 + t / 5) % 14, 2, 2, Pale);
+  rect(sx - 4, sy - 3, 8, 6, Yellow);
+  rect(sx - 4, sy + 2, 8, 1, Orange);
   rect(bx, by + 1, 8, 7, Grey);  // bucket with foam
   rect(bx, by + 3, 8, 1, Trousers);
   rect(bx + 1, by - 1, 3, 2, Pale);
   rect(bx + 4, by, 3, 1, Pale);
-  if (s.phase != ScenePhase::Scrub || w.phase != Phase::Work) return;
-  const Segment& g = SEGMENTS[s.spot];
-  const int p = t % 40;
-  const int sway = roundOf(p < 20 ? p * 1.6 - 16 : 48 - p * 1.6);
-  const int sx = DIGIT_X[s.digit] + g.cx + (g.vertical ? 0 : sway), sy = DIGIT_Y + g.cy + (g.vertical ? sway : 0);
-  const int hx = x + w.dir * 4, hy = top - 1;
-  for (int i = 0; i <= 12; i++) rect(roundOf(hx + (sx - hx) * i / 12.0), roundOf(hy + (sy - hy) * i / 12.0), 2, 2, Brown);
-  for (int i = 0; i < 7; i++) rect(sx - 8 + (i * 5 + t / 8) % 16, sy - 5 + (i * 7 + t / 5) % 14, 2, 2, Pale);
-  rect(sx - 4, sy - 3, 8, 6, Yellow);
-  rect(sx - 4, sy + 2, 8, 1, Orange);
 }
 
 void gleam(const World& world) {  // the clean digit sparkles

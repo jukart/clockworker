@@ -221,18 +221,27 @@
       if (s.phase === 'sit' && s.timer > 0.5) text5x7('GURR', x - 11, y - 18, C.small);
     }
 
-    function cleaning(w, x, y, top) { // bucket, sponge on a pole, foam
+    // Bucket, sponge on a pole, foam. The sponge stands in the bucket, until he puts that down and takes the sponge up the ladder.
+    function cleaning(w, x, y, top) {
       const s = scene && scene.name === 'clean' && scene.helper === w ? scene : null, t = world.tick;
-      const down = w.ladder > 0, bx = down ? x + 14 : x + (w.dir < 0 ? -12 : 5), by = down ? L.FLOOR_Y - 8 : y - 9;
+      const between = (a, b, p) => a + (b - a) * p, part = v => Math.min(1, Math.max(0, v));
+      const put = part(w.ladder / 18), taken = part((w.ladder - 18) / 18); // while the ladder goes up, and back as it comes down
+      const bx = Math.round(between(x + (w.dir < 0 ? -12 : 5), x + 14, put)), by = Math.round(between(y - 9, L.FLOOR_Y - 8, put));
+      const hx = between(bx + 4, x + w.dir * 4, taken), hy = between(by, top - 1, taken); // lower end of the pole
+      let sx = between(bx + 4, x + w.dir * 9, taken), sy = between(by - 15, top - 9, taken);
+      let wiping = 0;
+      if (s && s.phase === 'scrub' && w.phase === 'work') {
+        const g = L.SEGMENTS[s.spot], p = t % 40, sway = Math.round(p < 20 ? p * 1.6 - 16 : 48 - p * 1.6);
+        wiping = part(Math.min(w.timer, 1.1 - w.timer) / 0.2); // reaches over, and back at the end
+        sx = between(sx, L.DIGIT_X[s.digit] + g.cx + (g.vertical ? 0 : sway), wiping);
+        sy = between(sy, L.DIGIT_Y + g.cy + (g.vertical ? sway : 0), wiping);
+      }
+      for (let i = 0; i <= 12; i++) rect(Math.round(hx + (sx - hx) * i / 12), Math.round(hy + (sy - hy) * i / 12), 2, 2, PAL.N);
+      sx = Math.round(sx); sy = Math.round(sy);
+      if (wiping === 1) for (let i = 0; i < 7; i++) rect(sx - 8 + (i * 5 + Math.floor(t / 8)) % 16, sy - 5 + (i * 7 + Math.floor(t / 5)) % 14, 2, 2, PAL.R);
+      rect(sx - 4, sy - 3, 8, 6, C.alert); rect(sx - 4, sy + 2, 8, 1, PAL.O);
       rect(bx, by + 1, 8, 7, PAL.G); rect(bx, by + 3, 8, 1, PAL.B); // bucket with foam
       rect(bx + 1, by - 1, 3, 2, PAL.R); rect(bx + 4, by, 3, 1, PAL.R);
-      if (!s || s.phase !== 'scrub' || w.phase !== 'work') return;
-      const g = L.SEGMENTS[s.spot], p = t % 40, sway = p < 20 ? p * 1.6 - 16 : 48 - p * 1.6;
-      const sx = L.DIGIT_X[s.digit] + g.cx + (g.vertical ? 0 : Math.round(sway)), sy = L.DIGIT_Y + g.cy + (g.vertical ? Math.round(sway) : 0);
-      const hx = x + w.dir * 4, hy = top - 1;
-      for (let i = 0; i <= 12; i++) rect(Math.round(hx + (sx - hx) * i / 12), Math.round(hy + (sy - hy) * i / 12), 2, 2, PAL.N);
-      for (let i = 0; i < 7; i++) rect(sx - 8 + (i * 5 + Math.floor(t / 8)) % 16, sy - 5 + (i * 7 + Math.floor(t / 5)) % 14, 2, 2, PAL.R);
-      rect(sx - 4, sy - 3, 8, 6, C.alert); rect(sx - 4, sy + 2, 8, 1, PAL.O);
     }
 
     function gleam() { // the clean digit sparkles
