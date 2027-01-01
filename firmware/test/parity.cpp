@@ -42,6 +42,7 @@ static void addScene(const World& w) {
     add(s.side + 1);
     if (s.kind == SceneKind::Pigeon) { add(s.digit); add(s.dir + 1); fixed(s.x); fixed(s.y); }
     if (s.kind == SceneKind::Clean) { add(s.digit); add(s.spot + 1); }
+    if (s.kind == SceneKind::Fix) { add(s.digit); add(s.spot); add(s.loose); }
     return;
   }
   if (s.kind == SceneKind::Ufo) {
@@ -81,7 +82,8 @@ int main(int, char** argv) {
       Alarm alarm;
       resetWorld(w, (i * 577 % 1440) * 60 + 1);
       startSurprises(surprises, i * 7919);
-      surprises.wanted = static_cast<SceneKind>(i % 12 + 1);
+      surprises.wanted = static_cast<SceneKind>(i % 13 + 1);
+      surprises.loose = i % 2;
       surprises.cleanliness = i % 4;
       surprises.dirt[i % 28 / 7][i % 7] = 3;
       w.surprises = &surprises;

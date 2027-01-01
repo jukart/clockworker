@@ -156,7 +156,7 @@ test('surprises come every few hours, take turns and never delay a change', t =>
   for (let m = 0; m < 7 * 1440; m++) {
     for (let k = 1; k <= MINUTE; k++) {
       L.step(w);
-      if (w.scene && !last && !['beer', 'clean'].includes(w.scene.name)) (['drop', 'doze', 'dance', 'rain', 'pigeon'].includes(w.scene.name) ? gags : starts).push({ at: m, name: w.scene.name });
+      if (w.scene && !last && !['beer', 'clean'].includes(w.scene.name)) (['drop', 'doze', 'dance', 'rain', 'pigeon', 'fix'].includes(w.scene.name) ? gags : starts).push({ at: m, name: w.scene.name });
       last = w.scene;
       if (w.crews.some(c => c && c.late)) assert.fail(`late crew in minute ${m}`);
     }
@@ -184,7 +184,7 @@ test('surprises come every few hours, take turns and never delay a change', t =>
 
 test('all scenes play to the end from many different minutes', t => {
   const cat = {};
-  for (let m = 0; m < 1440; m += 7) for (const name of ['break', 'cat', 'night', 'ufo', 'drop', 'doze', 'dance', 'rain', 'pigeon', 'beer', 'cake', 'clean']) {
+  for (let m = 0; m < 1440; m += 7) for (const name of ['break', 'cat', 'night', 'ufo', 'drop', 'doze', 'dance', 'rain', 'pigeon', 'fix', 'beer', 'cake', 'clean']) {
     const w = worldWithSurprises(m * 60 + 1, m);
     w.surprises.wanted = name;
     const seen = [];
@@ -207,6 +207,7 @@ test('all scenes play to the end from many different minutes', t => {
     else if (name === 'dance') assert.deepEqual(seen, ['gather', 'dance']);
     else if (name === 'rain') assert.deepEqual(seen, ['cloud', 'rain', 'clear']);
     else if (name === 'pigeon') assert.deepEqual(seen, ['glide', 'sit', 'splat', 'shoo', 'flit']);
+    else if (name === 'fix') assert.deepEqual(seen, ['fail', 'hurry', 'rig', 'mount', 'mend', 'test', 'stow']);
     else if (name === 'clean') assert.match(seen.join(' '), /^(come set scrub pack ?)+$/);
     else if (name === 'beer' || name === 'cake') assert.deepEqual(seen, ['bring', 'toast', 'treat']);
     else if (seen.length) cat[seen.at(-2)] = (cat[seen.at(-2)] || 0) + 1;
@@ -243,9 +244,28 @@ test('the foreman stops and stares at the one struck by lightning', () => {
   }
 });
 
+test('a broken piece: in turn dark or loose, always one that is there, repaired in time and ticked off', () => {
+  const seen = new Set();
+  for (let m = 0; m < 1440; m += 11) {
+    const w = worldWithSurprises(m * 60 + 1, m);
+    for (const loose of [false, true]) {
+      w.surprises.wanted = 'fix';
+      while (!w.scene || w.scene.name !== 'fix') L.step(w);
+      const { digit, spot } = w.scene, masks = [...w.masks];
+      assert.equal(w.scene.loose, loose);
+      assert.ok(masks[digit] >> spot & 1);
+      seen.add(digit * 7 + spot);
+      while (w.scene) { assert.deepEqual(w.masks, masks); L.step(w); }
+      assert.ok(w.workers[0].check > 0, `not ticked off, minute ${m}`);
+      run(w, 5 * L.TICKS);
+    }
+  }
+  assert.ok(seen.size > 20);
+});
+
 test('the alarm ends a surprise and none starts while it rings', () => {
   for (const [name, after] of [['break', 12], ['cat', 12], ['night', 9], ['ufo', 1], ['ufo', 4], ['ufo', 12], ['ufo', 64],
-    ['drop', 1], ['drop', 3], ['drop', 4.6], ['drop', 6], ['doze', 2], ['doze', 4.5], ['doze', 8], ['dance', 5], ['rain', 8], ['beer', 5], ['cake', 5], ['pigeon', 1], ['pigeon', 3], ['pigeon', 6], ['clean', 1], ['clean', 3], ['clean', 8]]) {
+    ['drop', 1], ['drop', 3], ['drop', 4.6], ['drop', 6], ['doze', 2], ['doze', 4.5], ['doze', 8], ['dance', 5], ['rain', 8], ['beer', 5], ['cake', 5], ['pigeon', 1], ['pigeon', 3], ['pigeon', 6], ['fix', 1], ['fix', 4], ['fix', 9], ['fix', 12], ['clean', 1], ['clean', 3], ['clean', 8]]) {
     const w = worldWithSurprises(420 * 60 + 1);
     w.surprises.wanted = name;
     run(w, after * L.TICKS);

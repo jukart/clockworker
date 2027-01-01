@@ -55,6 +55,7 @@ Every 20 to 40 minutes, also in turn, with the same rules as the surprises.
 - **Nap:** one climbs onto the colon and dozes off, until the foreman wakes him with his whistle.
 - **Dance:** the colon becomes a disco light and everyone dances for ten seconds, foreman included.
 - **Rain shower:** umbrellas pop up, and one worker gets struck by lightning: he twitches, sits on the ground seeing stars, and then staggers off, still smoking. The foreman stops and stares at him in shock.
+- **Repair:** a piece of a digit breaks, in turn in one of two ways: it flickers, throws sparks and goes dark, or it comes loose and hangs down. A worker with a red toolbox climbs up and screws or hammers until it is fine again, and the foreman ticks it off.
 
 ## Weather on site
 

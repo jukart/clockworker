@@ -128,6 +128,7 @@
     ],
   };
   const TURN = [256, 252, 241, 222, 196, 165, 128, 88, 44, 0]; // cosine of 0, 10 .. 90 degrees, times 256
+  const SWING = [0, 1, 3, 5, 4, 2, 2, 3, 4, 3]; // steps of 10 degrees, every tenth of a second, after a piece has come loose
   const PAW = ['N.N.', 'NNN.', '.N..'];
   const SOOT = { ...PAL, Y: PAL.K, O: PAL.N, V: PAL.K, W: PAL.N, B: PAL.K, N: PAL.K }; // scorched helmet and clothes
   const WEATHER_ICONS = { // 9x8
@@ -244,6 +245,39 @@
       rect(bx + 1, by - 1, 3, 2, PAL.R); rect(bx + 4, by, 3, 1, PAL.R);
     }
 
+    function toolbox(w, x, y, top, flip) { // in his hand, or beside the ladder; on top he hammers or screws
+      const put = Math.min(1, w.ladder / 18), from = x + (flip ? -9 : 9), to = x + w.side * 18;
+      const bx = Math.round(from + (to - from) * put) - 5, by = Math.round(y - 8 + (L.FLOOR_Y - y + 1) * put);
+      rect(bx, by, 10, 7, PAL.V); rect(bx, by + 2, 10, 1, PAL.K); rect(bx + 3, by - 2, 4, 1, PAL.G); rect(bx + 3, by - 1, 1, 1, PAL.G); rect(bx + 6, by - 1, 1, 1, PAL.G);
+      if (!scene || scene.phase !== 'mend') return;
+      const hx = x + (flip ? -5 : 4), up = Math.floor(w.timer * 6) % 2 * 3;
+      if (scene.loose) { rect(hx, top - 8 - up, 1, 8, PAL.N); rect(hx - 2, top - 11 - up, 5, 3, PAL.G); }
+      else { rect(hx, top - 5, 2, 4, PAL.V); rect(hx, top - 9, 1, 4, PAL.G); }
+    }
+
+    function sparks(x, y) {
+      for (let i = 0; i < 7; i++) {
+        const p = (world.tick + i * 7) % 26;
+        rect(x + Math.round((i * 5 % 11 - 5) * p / 12), y - 3 + Math.floor(p * p / 20), i % 2 + 1, i % 2 + 1, i % 3 ? C.alert : PAL.R);
+      }
+    }
+
+    // The broken piece of digit d: lit, dark, or hanging down from one end
+    function brokenBar(s, cx, cy, vertical) {
+      const at = s.phase, t = s.timer, mending = at === 'mend';
+      if (!s.loose) {
+        const on = at === 'fail' ? '11011010011000100100'[Math.min(19, Math.floor(t * 8))] === '1' : at === 'test' ? '0110010111'[Math.min(9, Math.floor(t * 8))] === '1' : at === 'stow';
+        bar(cx, cy, vertical, !on);
+        if ((at === 'fail' && t > 0.3) || (mending && Math.floor(t * 2) % 2 === 0)) sparks(cx, cy);
+        return;
+      }
+      const tilt = at === 'fail' ? SWING[Math.min(9, Math.floor(t * 10))] : mending ? Math.max(0, 3 - Math.floor(t / 0.3)) : at === 'test' || at === 'stow' ? 0 : 3;
+      const hit = mending && !tilt ? Math.floor(t * 6) % 2 : 0;
+      const k = vertical ? 9 - Math.floor((tilt * 2 + 1) / 3) : tilt, half = vertical ? 23 : 21; // the upper or the right end holds
+      const px = vertical ? cx : cx + 21, py = vertical ? cy - 23 : cy;
+      turningBar(px - Math.round(half * TURN[k] / 256), py + Math.round(half * TURN[9 - k] / 256) + hit, k);
+    }
+
     function gleam() { // the clean digit sparkles
       for (let s = 0; s < 7; s++) {
         if (!(world.masks[scene.digit] >> s & 1) || (Math.floor(world.tick / 8) + s) % 3) continue;
@@ -253,10 +287,10 @@
     }
 
     // Horizontal and vertical bevelled bars, 11px thick, centred on cx,cy
-    function bar(cx, cy, vertical) {
+    function bar(cx, cy, vertical, dark = false) { // dark = its light is broken
       const len = vertical ? 47 : 43;
       for (let i = 0; i < 11; i++) {
-        const inset = Math.abs(i - 5), n = len - 2 * inset, color = i > 8 ? C.shade : C.lit;
+        const inset = Math.abs(i - 5), n = len - 2 * inset, color = dark ? C.floor : i > 8 ? C.shade : C.lit;
         const start = -(len >> 1) + inset;
         if (vertical) rect(cx - 5 + i, cy + start, 1, n, color);
         else rect(cx + start, cy - 5 + i, n, 1, color);
@@ -704,6 +738,8 @@
       }
       if (w.role === 'kicker') generator(x, y);
       if (w.role === 'cleaner') cleaning(w, x, y, top);
+      if (w.role === 'fixer') toolbox(w, x, y, top, flip);
+      if (w.role === 'foreman' && scene && scene.phase === 'fail' && scene.timer > 0.4) text5x7('!', x - 2, top - 10, C.alert);
       if (w.role === 'medic') medic(w, x, y, top, flip);
       if (w.role === 'guest' && w.digit === 0) trolley(x, w.cake);
       if (treat && scene.phase !== 'bring' && (w.role === 'guest' || w.role === 'foreman')) enjoy(w, x, top, flip);
@@ -871,7 +907,7 @@
     }
 
     // big digits; the piece being worked on is turned into place and wobbles
-    const moving = [];
+    const moving = [], broken = scene && scene.name === 'fix' && scene.phase !== 'jump' ? scene : null;
     for (let d = 0; d < 4; d++) {
       const crew = world.crews[d], climber = crew && crew.climber, rigger = crew && crew.rigger;
       for (let s = 0; s < 7; s++) {
@@ -879,6 +915,7 @@
         const busy = !!by && by.phase === 'work';
         if (!(world.masks[d] >> s & 1) && !busy) continue;
         const g = L.SEGMENTS[s];
+        if (broken && broken.digit === d && broken.spot === s) continue; // drawn in front of the others
         if (busy) {
           const way = onItsWay(by.timer, (by === rigger ? crew.craneJobs[crew.craneJob] : crew.jobs[crew.job]).add);
           if (way < 1) { // drawn in front of all digits
@@ -900,6 +937,7 @@
       }
     }
     for (const [x, y, k] of moving) turningBar(x, y, k);
+    if (broken) brokenBar(broken, L.DIGIT_X[broken.digit] + L.SEGMENTS[broken.spot].cx, L.DIGIT_Y + L.SEGMENTS[broken.spot].cy, L.SEGMENTS[broken.spot].vertical);
     if (december && date.day >= 17 && date.day <= 26) tree();
     if (scene && scene.name === 'drop' && scene.phase !== 'carry') { // the piece that got away
       const p = scene.phase === 'fall' ? Math.min(1, scene.timer * 4) : 1;

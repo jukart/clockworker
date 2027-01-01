@@ -466,12 +466,13 @@
   const BREAK = { stand: 84, walk: 4, call: 1.2, lower: 4, eat: 12, warn: 1.6, raise: 2.4 }; // px, then s
   const BEAM_Y = 207, BEAM_TOP = -20;               // where the beam hangs, and out of sight
   const SCENES = ['break', 'cat', 'night', 'ufo'];  // in this order, over and over
-  const GAGS = ['drop', 'doze', 'dance', 'rain', 'pigeon']; // small ones, more often, also in turn
+  const GAGS = ['drop', 'doze', 'dance', 'rain', 'pigeon', 'fix']; // small ones, more often, also in turn
   const TREATS = ['beer', 'cake'];                  // on certain days, on the hour
   const DIRTY = [9, 6, 3, 1], MAX_DIRT = 3, WIPE_TIME = 1.1, ADMIRE = 2; // a digit gets cleaned from this on, by surprises.cleanliness; per piece; s
   const WIPES = [0, 5, 1, 6, 4, 2, 3];              // from top to bottom
   const EXTRAS = ['porter', 'medic', 'tidier', 'dancer', 'walker', 'guest']; // walk to their place and wait there
-  const GAG_ROOM = { pigeon: 16, clean: 22, beer: 17, cake: 17, drop: 12, doze: 19, dance: 14, rain: 14 }; // s
+  const GAG_ROOM = { pigeon: 16, clean: 22, beer: 17, cake: 17, drop: 12, doze: 19, dance: 14, rain: 14, fix: 19 }; // s
+  const FAIL = 2.5, MEND = 3.5, TEST = 1.2; // s: a piece breaks, is repaired and tried out
   const DUST_TIME = 2.6, PAWS = 1, SPLAT = 3;       // s; how dirty the cat and the pigeon leave the top of a digit
   const PIGEON = { fly: 1.8, sit: 2.4, splat: 1, shoo: 1.4, flit: 1.4, high: 50 }; // s; px
   const COLON_TOP = DIGIT_Y + SEGMENTS[2].cy - 5;   // the lower dot makes a good seat
@@ -510,6 +511,7 @@
                 cleanliness: 2, // 0 low, 1 normal, 2 high, 3 spotless: the higher, the less dirt until somebody cleans
                 dirt: new Array(28).fill(0), // 0-3 for every piece, digit * 7 + segment
                 marks: [0, 0, 0, 0],         // on the top of a digit: 0, PAWS or SPLAT; part of its dirt
+                loose: false,                // what breaks next: false = the light of a piece, true = it comes loose
                 cleaning: false,             // the cleaner has begun and not got through all digits yet
                 dusty: false, dust: null };  // the next piece put on raises dust; { timer, x, y, target } while it drifts
     s.wait = pause(s);
@@ -638,6 +640,17 @@
       s.phase = 'enter';
       s.helper = addHelper(world, 'dozer', side, 160);
       s.helper.hasLadder = true;
+    } else if (name === 'fix') {
+      s.phase = 'fail';
+      s.digit = Math.floor(random(world.surprises) * 4);
+      const lit = SEGMENTS.map((_, k) => k).filter(k => world.masks[s.digit] >> k & 1);
+      s.spot = lit[Math.floor(random(world.surprises) * lit.length)];
+      s.side = s.digit < 2 ? -1 : 1;
+      s.loose = world.surprises.loose;
+      world.surprises.loose = !s.loose;
+      s.helper = addHelper(world, 'fixer', s.side, 0);
+      s.helper.target = s.helper.x; // he is called once it is broken
+      s.helper.hasLadder = true;
     } else if (name === 'dance') {
       s.phase = 'gather';
       [34, 80, 126, 194, 240, 286].forEach((x, i) => { addHelper(world, 'dancer', x < 160 ? -1 : 1, x).digit = i; });
@@ -655,7 +668,7 @@
     if (s.name === 'drop' && s.phase !== 'carry') // nobody leaves the piece lying around
       (world.workers.find(w => w.role === 'tidier') || s.helper).holding = true;
     for (const w of world.workers) {
-      if (['porter', 'medic', 'tidier', 'dozer', 'dancer', 'walker', 'guest', 'cleaner'].includes(w.role)) { w.phase = 'leave'; w.ladder = 0; }
+      if (['porter', 'medic', 'tidier', 'dozer', 'dancer', 'walker', 'guest', 'cleaner', 'fixer'].includes(w.role)) { w.phase = 'leave'; w.ladder = 0; }
       if (w.role !== 'banger') w.hop = 0;
     }
     world.scene = null;
@@ -698,6 +711,7 @@
     }
   }
 
+  const fixStand = s => DIGIT_X[s.digit] + SEGMENTS[s.spot].ladder - s.side * 26; // across the ladder from the toolbox
   function stepGag(world, busy, spare, dt) { // spare: ticks until the foreman is needed
     const s = world.scene, w = s.helper, foreman = world.workers[0];
     const go = phase => { s.phase = phase; s.timer = 0; };
@@ -705,7 +719,7 @@
     const jump = (beats, height) => { const p = beats % 1; return height * 4 * p * (1 - p); };
     s.timer += dt;
     if (busy && s.phase !== 'jump') {
-      if ((s.name !== 'doze' && s.name !== 'clean') || w.y === FLOOR_Y) { endGag(world); return; }
+      if (!['doze', 'clean', 'fix'].includes(s.name) || w.y === FLOOR_Y) { endGag(world); return; }
       jumpOff();
     }
     switch (s.phase) {
@@ -816,6 +830,44 @@
             endGag(world);
           }
         }
+        break;
+
+      // A piece flickers and goes dark, or comes loose. Somebody with a toolbox repairs it while the foreman watches.
+      case 'fail':
+        if (s.timer < FAIL) break;
+        w.target = DIGIT_X[s.digit] + SEGMENTS[s.spot].ladder;
+        go('hurry');
+        break;
+      case 'hurry': if (w.x === w.target) go('rig'); break;
+      case 'rig': {
+        const full = FLOOR_Y - DIGIT_Y - SEGMENTS[s.spot].cy + 2;
+        w.ladder = approach(w.ladder, full, EXTEND * dt);
+        if (w.ladder === full) { w.phase = 'up'; go('mount'); }
+        break;
+      }
+      case 'mount': {
+        const y = DIGIT_Y + SEGMENTS[s.spot].cy + 12;
+        w.y = approach(w.y, y, CLIMB * dt);
+        if (w.y !== y) break;
+        w.phase = 'work';
+        w.timer = 0;
+        if (SEGMENTS[s.spot].vertical) w.dir = SEGMENTS[s.spot].cx < 27 ? -1 : 1;
+        go('mend');
+        break;
+      }
+      case 'mend':
+        w.timer += dt;
+        if (s.timer >= MEND) { w.phase = 'shift'; go('test'); }
+        break;
+      case 'test': if (s.timer >= TEST) { w.phase = 'down'; go('stow'); } break;
+      case 'stow':
+        w.y = approach(w.y, FLOOR_Y, CLIMB * dt);
+        if (w.y !== FLOOR_Y) break;
+        w.phase = 'shift';
+        w.ladder = approach(w.ladder, 0, EXTEND * dt);
+        if (w.ladder !== 0) break;
+        if (foreman.x === fixStand(s)) foreman.check = CHECK_TIME; // ticks it off
+        endGag(world);
         break;
 
       // The colon turns into a disco light.
@@ -1206,6 +1258,12 @@
       w.target = w.x;
       return;
     }
+    if (scene && scene.name === 'fix') { // what has happened here?
+      if (walkTo(w, fixStand(scene), dt * 1.3)) { w.dir = scene.side; w.lookUp = true; }
+      w.timer = 1;
+      w.target = w.x;
+      return;
+    }
     if (scene && TREATS.includes(scene.name)) {
       if (walkTo(w, 94, dt * 1.6)) w.dir = 1;
       w.timer = 1;
@@ -1280,7 +1338,7 @@
       else if (w.role === 'banger') stepBanger(world, w, dt);
       else if (EXTRAS.includes(w.role)) {
         if (walkTo(w, w.target, w.role === 'porter' ? dt : w.role === 'medic' ? dt * 1.5 : dt * 1.6) && w.role !== 'porter') w.dir = -w.side;
-      } else if (w.role === 'dozer' || w.role === 'cleaner') {
+      } else if (w.role === 'dozer' || w.role === 'cleaner' || w.role === 'fixer') {
         if (w.phase === 'up' || w.phase === 'down') w.moving = true;
         else if (w.y === FLOOR_Y) walkTo(w, w.target, dt);
       }
@@ -1302,7 +1360,7 @@
       case 'night': stepNight(world, busy, dt); break;
       case 'ufo': stepUfo(world, busy, job, ticksLeft, dt); break;
       case 'pigeon': stepPigeon(world, busy, dt); break;
-      case 'clean': case 'beer': case 'cake': case 'drop': case 'doze': case 'dance': case 'rain': stepGag(world, busy, ticksLeft - job.ticks - EARLY * TICKS, dt); break;
+      case 'clean': case 'beer': case 'cake': case 'drop': case 'doze': case 'dance': case 'rain': case 'fix': stepGag(world, busy, ticksLeft - job.ticks - EARLY * TICKS, dt); break;
     }
     world.workers = world.workers.filter(w =>
       !(w.phase === 'leave' && (w.x <= -OFFSCREEN || w.x >= SCREEN_W + OFFSCREEN)) &&

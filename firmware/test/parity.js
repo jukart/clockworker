@@ -18,7 +18,7 @@ function rect(x, y, w, h, color) {
 
 let hash = 0;
 const add = v => { hash = Math.imul(hash ^ v, 16777619) >>> 0; };
-const ROLES = ['foreman', 'climber', 'carrier', 'banger', 'lurer', 'rigger', 'searcher', 'kicker', 'witness', 'sleeper', 'porter', 'dozer', 'dancer', 'walker', 'guest', 'timekeeper', 'cleaner', 'medic', 'tidier'];
+const ROLES = ['foreman', 'climber', 'carrier', 'banger', 'lurer', 'rigger', 'searcher', 'kicker', 'witness', 'sleeper', 'porter', 'dozer', 'dancer', 'walker', 'guest', 'timekeeper', 'cleaner', 'medic', 'tidier', 'fixer'];
 const PHASES = ['shift', 'fetch', 'extend', 'up', 'work', 'down', 'collapse', 'handoff', 'queue', 'leave', 'lower', 'hoist'];
 function addState(w) {
   add(w.tick);
@@ -32,8 +32,8 @@ function addState(w) {
 const SCENE_PHASES = ['walk', 'call', 'lower', 'eat', 'warn', 'raise',
   'up', 'perch', 'sleep', 'awake', 'down', 'follow', 'startled', 'off', 'sulk', 'run',
   'flicker', 'dark', 'kick', 'relight', 'arrive', 'lift', 'gone', 'away', 'return', 'lower', 'drop', 'flee',
-  'carry', 'fall', 'ouch', 'pick', 'enter', 'ladder', 'climb', 'nap', 'caught', 'jump', 'gather', 'dance', 'cloud', 'rain', 'clear', 'bring', 'toast', 'treat', 'come', 'set', 'scrub', 'pack', 'glide', 'sit', 'splat', 'shoo', 'flit', 'hurt', 'load'];
-const SCENE_NAMES = ['break', 'cat', 'night', 'ufo', 'drop', 'doze', 'dance', 'rain', 'pigeon', 'beer', 'cake', 'clean'];
+  'carry', 'fall', 'ouch', 'pick', 'enter', 'ladder', 'climb', 'nap', 'caught', 'jump', 'gather', 'dance', 'cloud', 'rain', 'clear', 'bring', 'toast', 'treat', 'come', 'set', 'scrub', 'pack', 'glide', 'sit', 'splat', 'shoo', 'flit', 'hurt', 'load', 'fail', 'hurry', 'rig', 'mount', 'mend', 'test', 'stow'];
+const SCENE_NAMES = ['break', 'cat', 'night', 'ufo', 'drop', 'doze', 'dance', 'rain', 'pigeon', 'fix', 'beer', 'cake', 'clean'];
 function addScene(w) {
   const s = w.scene, u = w.surprises;
   add(u.seed); add(u.wait); add(u.gagWait); add(u.treat ? 1 + SCENE_NAMES.indexOf(u.treat) : 0);
@@ -44,7 +44,7 @@ function addScene(w) {
   if (s.name === 'break') { add(Math.floor(s.beam * 4096)); return; }
   add(+!!s.helper);
   if (s.name === 'night') return;
-  if (SCENE_NAMES.indexOf(s.name) > 3) { add(s.side + 1); if (s.name === 'pigeon') { add(s.digit); add(s.dir + 1); add(Math.floor(s.x * 4096)); add(Math.floor(s.y * 4096)); } if (s.name === 'clean') { add(s.digit); add(s.spot + 1); } return; }
+  if (SCENE_NAMES.indexOf(s.name) > 3) { add(s.side + 1); if (s.name === 'pigeon') { add(s.digit); add(s.dir + 1); add(Math.floor(s.x * 4096)); add(Math.floor(s.y * 4096)); } if (s.name === 'clean') { add(s.digit); add(s.spot + 1); } if (s.name === 'fix') { add(s.digit); add(s.spot); add(+s.loose); } return; }
   if (s.name === 'ufo') { for (const v of [s.x, s.y, w.workers[0].dizzy]) add(Math.floor(v * 4096)); add(+w.workers[0].hidden); return; }
   add(s.digit); add(s.dir + 1); add(+s.moving);
   for (const v of [s.nap, s.x, s.y, s.anim]) add(Math.floor(v * 4096));
@@ -67,7 +67,8 @@ if (mode === 'day') { // state of every worker at every tick
   for (let i = 0; i < 60; i++) {
     const w = L.createWorld((i * 577 % 1440) * 60 + 1);
     w.surprises = L.createSurprises(i * 7919);
-    w.surprises.wanted = SCENE_NAMES[i % 12];
+    w.surprises.wanted = SCENE_NAMES[i % 13];
+    w.surprises.loose = i % 2 === 1;
     w.surprises.cleanliness = i % 4;
     w.surprises.dirt[i % 28] = 3;
     for (let k = 0; k < 5400; k++) {

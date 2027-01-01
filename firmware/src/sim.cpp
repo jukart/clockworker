@@ -336,6 +336,7 @@ int32_t pauseTicks(Surprises& s) { return static_cast<int32_t>((1 + 2 * random01
 double sceneRoom(SceneKind kind) {
   if (kind == SceneKind::Clean) return 22;
   if (kind == SceneKind::Pigeon) return 16;
+  if (kind == SceneKind::Fix) return 19;
   if (isTreat(kind)) return 17;
   if (isGag(kind)) return kind == SceneKind::Drop ? 12 : kind == SceneKind::Doze ? 19 : 14;
   return kind == SceneKind::Cat     ? CAT_ROOM
@@ -375,6 +376,7 @@ constexpr int MAX_DIRT = 3;             // per piece
 constexpr double DUST_TIME = 2.6;       // s
 constexpr uint8_t PAWS = 1, SPLAT = 3;  // how dirty the cat and the pigeon leave the top of a digit
 constexpr double PIGEON_HIGH = 50;      // px
+constexpr double FAIL = 2.5, MEND = 3.5, TEST = 1.2;  // s: a piece breaks, is repaired and tried out
 constexpr double WIPE_TIME = 1.1, ADMIRE = 2;  // s
 
 void wipe(Surprises& s, int digit, int seg) {
@@ -476,6 +478,20 @@ void startGag(World& world) {
     s.phase = ScenePhase::Enter;
     s.helper = addHelper(world, Role::Dozer, s.side, 160);
     s.helper->hasLadder = true;
+  } else if (s.kind == SceneKind::Fix) {
+    uint32_t& seed = world.surprises->seed;
+    s.phase = ScenePhase::Fail;
+    s.digit = static_cast<int>(random01(seed) * 4);
+    int lit[7], n = 0;
+    for (int k = 0; k < 7; k++)
+      if (world.masks[s.digit] >> k & 1) lit[n++] = k;
+    s.spot = lit[static_cast<int>(random01(seed) * n)];
+    s.side = s.digit < 2 ? -1 : 1;
+    s.loose = world.surprises->loose;
+    world.surprises->loose = !s.loose;
+    s.helper = addHelper(world, Role::Fixer, s.side, 0);
+    s.helper->target = s.helper->x;  // he is called once it is broken
+    s.helper->hasLadder = true;
   } else if (s.kind == SceneKind::Dance) {
     s.phase = ScenePhase::Gather;
     const int spots[6] = {34, 80, 126, 194, 240, 286};
@@ -554,7 +570,7 @@ void stepSurprises(World& world, int longest, int ticksLeft) {
                          : due  ? static_cast<SceneKind>(static_cast<int>(s.last) % 4 + 1)
                          : s.gagWait > 0 ? SceneKind::Clean  // comes last: only when nothing else is due
                          : rest ? SceneKind::Doze
-                                : static_cast<SceneKind>((static_cast<int>(s.lastGag) - 4) % 5 + 5);
+                                : static_cast<SceneKind>((static_cast<int>(s.lastGag) - 4) % 6 + 5);
   if (!canPlay(world, kind, longest, ticksLeft)) return;
   startScene(world, kind);
   s.wanted = SceneKind::None;
@@ -647,6 +663,9 @@ void stepPigeon(World& world, bool busy, double dt) {
   }
 }
 
+// Where the foreman watches a repair: across the ladder from the toolbox
+double fixStand(const Scene& s) { return DIGIT_X[s.digit] + SEGMENTS[s.spot].ladder - s.side * 26; }
+
 void stepGag(World& world, bool busy, int spare, double dt) {  // spare: ticks until the foreman is needed
   Scene& s = world.scene;
   Worker& w = s.helper ? *s.helper : world.workers.front();
@@ -660,7 +679,7 @@ void stepGag(World& world, bool busy, int spare, double dt) {  // spare: ticks u
   };
   s.timer += dt;
   if (busy && s.phase != ScenePhase::Jump) {
-    if ((s.kind != SceneKind::Doze && s.kind != SceneKind::Clean) || w.y == FLOOR_Y) {
+    if ((s.kind != SceneKind::Doze && s.kind != SceneKind::Clean && s.kind != SceneKind::Fix) || w.y == FLOOR_Y) {
       endGag(world);
       return;
     }
@@ -748,6 +767,54 @@ void stepGag(World& world, bool busy, int spare, double dt) {  // spare: ticks u
       endGag(world);
       break;
     }
+
+    // A piece flickers and goes dark, or comes loose. Somebody with a toolbox repairs it while the foreman watches.
+    case ScenePhase::Fail:
+      if (s.timer < FAIL) break;
+      w.target = DIGIT_X[s.digit] + SEGMENTS[s.spot].ladder;
+      setPhase(s, ScenePhase::Hurry);
+      break;
+    case ScenePhase::Hurry:
+      if (w.x == w.target) setPhase(s, ScenePhase::Rig);
+      break;
+    case ScenePhase::Rig: {
+      const double full = FLOOR_Y - DIGIT_Y - SEGMENTS[s.spot].cy + 2;
+      w.ladder = approach(w.ladder, full, EXTEND * dt);
+      if (w.ladder != full) break;
+      w.phase = Phase::Up;
+      setPhase(s, ScenePhase::Mount);
+      break;
+    }
+    case ScenePhase::Mount: {
+      const double y = DIGIT_Y + SEGMENTS[s.spot].cy + 12;
+      w.y = approach(w.y, y, CLIMB * dt);
+      if (w.y != y) break;
+      w.phase = Phase::Work;
+      w.timer = 0;
+      if (SEGMENTS[s.spot].vertical) w.dir = SEGMENTS[s.spot].cx < 27 ? -1 : 1;
+      setPhase(s, ScenePhase::Mend);
+      break;
+    }
+    case ScenePhase::Mend:
+      w.timer += dt;
+      if (s.timer < MEND) break;
+      w.phase = Phase::Shift;
+      setPhase(s, ScenePhase::Test);
+      break;
+    case ScenePhase::Test:
+      if (s.timer < TEST) break;
+      w.phase = Phase::Down;
+      setPhase(s, ScenePhase::Stow);
+      break;
+    case ScenePhase::Stow:
+      w.y = approach(w.y, FLOOR_Y, CLIMB * dt);
+      if (w.y != FLOOR_Y) break;
+      w.phase = Phase::Shift;
+      w.ladder = approach(w.ladder, 0, EXTEND * dt);
+      if (w.ladder != 0) break;
+      if (foreman.x == fixStand(s)) foreman.check = CHECK_TIME;  // ticks it off
+      endGag(world);
+      break;
 
     // The colon turns into a disco light.
     case ScenePhase::Gather:
@@ -1183,6 +1250,15 @@ void stepForeman(World& world, Worker& w, int site, const int next[4], double dt
     w.target = w.x;
     return;
   }
+  if (scene.kind == SceneKind::Fix) {  // what has happened here?
+    if (walkTo(w, fixStand(scene), dt * 1.3)) {
+      w.dir = scene.side;
+      w.lookUp = true;
+    }
+    w.timer = 1;
+    w.target = w.x;
+    return;
+  }
   if (isTreat(scene.kind)) {
     if (walkTo(w, 94, dt * 1.6)) w.dir = 1;
     w.timer = 1;
@@ -1376,7 +1452,7 @@ void startSurprises(Surprises& s, uint32_t seed) {
   s.wait = pauseTicks(s);
   s.last = static_cast<SceneKind>(static_cast<int>(random01(s.seed) * 4) + 1);
   s.gagWait = gagPause(s);
-  s.lastGag = static_cast<SceneKind>(static_cast<int>(random01(s.seed) * 5) + 5);
+  s.lastGag = static_cast<SceneKind>(static_cast<int>(random01(s.seed) * 6) + 5);
 }
 
 Timer::Timer() : man() {
@@ -1455,7 +1531,7 @@ void stepWorld(World& world) {
     else if (w.role == Role::Porter || w.role == Role::Medic || w.role == Role::Tidier || w.role == Role::Dancer || w.role == Role::Walker || w.role == Role::Guest) {
       const bool porter = w.role == Role::Porter;
       if (walkTo(w, w.target, porter ? DT : w.role == Role::Medic ? DT * 1.5 : DT * 1.6) && !porter) w.dir = -w.side;
-    } else if (w.role == Role::Dozer || w.role == Role::Cleaner) {
+    } else if (w.role == Role::Dozer || w.role == Role::Cleaner || w.role == Role::Fixer) {
       if (w.phase == Phase::Up || w.phase == Phase::Down) w.moving = true;
       else if (w.y == FLOOR_Y) walkTo(w, w.target, DT);
     } else if (w.role == Role::Sleeper) {

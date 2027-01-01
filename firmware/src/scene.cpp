@@ -169,19 +169,19 @@ void centred(const char* s, int y, uint8_t color, int scale = 1) {
 }
 
 // Bevelled bar, 11px thick, centred on cx,cy
-void bar(int cx, int cy, bool vertical) {
+void bar(int cx, int cy, bool vertical, bool dark = false) {  // dark = its light is broken
   const int len = vertical ? 47 : 43;
   for (int i = 0; i < 11; i++) {
     const int inset = std::abs(i - 5), n = len - 2 * inset, start = -(len >> 1) + inset;
-    const uint8_t color = i > 8 ? Shade : Lit;
+    const uint8_t color = dark ? Floor : i > 8 ? Shade : Lit;
     if (vertical) rect(cx - 5 + i, cy + start, 1, n, color);
     else rect(cx + start, cy - 5 + i, n, 1, color);
   }
 }
 
 // The same bar on its way from lying (k = 0) to standing (k = 9), 10 degrees per step
+constexpr int TURN[] = {256, 252, 241, 222, 196, 165, 128, 88, 44, 0};  // cosine, times 256
 void turningBar(int cx, int cy, int k) {
-  static constexpr int TURN[] = {256, 252, 241, 222, 196, 165, 128, 88, 44, 0};  // cosine, times 256
   if (k == 0 || k == 9) {
     bar(cx, cy, k == 9);
     return;
@@ -571,6 +571,55 @@ void cleaning(const World& world, const Worker& w, int x, int y, int top) {
   rect(bx + 4, by, 3, 1, Pale);
 }
 
+void toolbox(const World& world, const Worker& w, int x, int y, int top, bool flip) {  // in his hand, or beside the ladder; on top he hammers or screws
+  const double put = std::min(1.0, w.ladder / 18);
+  const int from = x + (flip ? -9 : 9), to = x + w.side * 18;
+  const int bx = roundOf(from + (to - from) * put) - 5, by = roundOf(y - 8 + (FLOOR_Y - y + 1) * put);
+  rect(bx, by, 10, 7, Vest);
+  rect(bx, by + 2, 10, 1, Black);
+  rect(bx + 3, by - 2, 4, 1, Grey);
+  rect(bx + 3, by - 1, 1, 1, Grey);
+  rect(bx + 6, by - 1, 1, 1, Grey);
+  if (world.scene.phase != ScenePhase::Mend) return;
+  const int hx = x + (flip ? -5 : 4), up = static_cast<int>(w.timer * 6) % 2 * 3;
+  if (world.scene.loose) {
+    rect(hx, top - 8 - up, 1, 8, Brown);
+    rect(hx - 2, top - 11 - up, 5, 3, Grey);
+  } else {
+    rect(hx, top - 5, 2, 4, Vest);
+    rect(hx, top - 9, 1, 4, Grey);
+  }
+}
+
+void sparks(const World& world, int x, int y) {
+  for (int i = 0; i < 7; i++) {
+    const int p = (world.tick + i * 7) % 26;
+    rect(x + roundOf((i * 5 % 11 - 5) * p / 12.0), y - 3 + p * p / 20, i % 2 + 1, i % 2 + 1, i % 3 ? Yellow : Pale);
+  }
+}
+
+void brokenBar(const World& world) {  // lit, dark, or hanging down from one end
+  static constexpr int SWING[] = {0, 1, 3, 5, 4, 2, 2, 3, 4, 3};  // steps of 10 degrees, every tenth of a second
+  const Scene& s = world.scene;
+  const Segment& g = SEGMENTS[s.spot];
+  const int cx = DIGIT_X[s.digit] + g.cx, cy = DIGIT_Y + g.cy;
+  const double t = s.timer;
+  const bool failing = s.phase == ScenePhase::Fail, mending = s.phase == ScenePhase::Mend, testing = s.phase == ScenePhase::Test;
+  if (!s.loose) {
+    const bool on = failing   ? "11011010011000100100"[std::min(19, static_cast<int>(t * 8))] == '1'
+                    : testing ? "0110010111"[std::min(9, static_cast<int>(t * 8))] == '1' : s.phase == ScenePhase::Stow;
+    bar(cx, cy, g.vertical, !on);
+    if ((failing && t > 0.3) || (mending && static_cast<int>(t * 2) % 2 == 0)) sparks(world, cx, cy);
+    return;
+  }
+  const int tilt = failing   ? SWING[std::min(9, static_cast<int>(t * 10))]
+                   : mending ? std::max(0, 3 - static_cast<int>(t / 0.3)) : testing || s.phase == ScenePhase::Stow ? 0 : 3;
+  const int hit = mending && !tilt ? static_cast<int>(t * 6) % 2 : 0;
+  const int k = g.vertical ? 9 - (tilt * 2 + 1) / 3 : tilt, half = g.vertical ? 23 : 21;  // the upper or the right end holds
+  const int px = g.vertical ? cx : cx + 21, py = g.vertical ? cy - 23 : cy;
+  turningBar(px - roundOf(half * TURN[k] / 256.0), py + roundOf(half * TURN[9 - k] / 256.0) + hit, k);
+}
+
 void gleam(const World& world) {  // the clean digit sparkles
   const int d = world.scene.digit;
   for (int s = 0; s < 7; s++) {
@@ -877,6 +926,8 @@ void worker(const World& world, const Worker& w) {
   }
   if (w.role == Role::Kicker) generator(world, x, y);
   if (w.role == Role::Cleaner) cleaning(world, w, x, y, top);
+  if (w.role == Role::Fixer) toolbox(world, w, x, y, top, flip);
+  if (w.role == Role::Foreman && scene.phase == ScenePhase::Fail && scene.timer > 0.4) text("!", x - 2, top - 10, Yellow);
   if (w.role == Role::Medic) medic(world, w, x, y, top, flip);
   if (w.role == Role::Guest && w.digit == 0) trolley(world, x, w.cake);
   if (treat && scene.phase != ScenePhase::Bring && (w.role == Role::Guest || w.role == Role::Foreman))
@@ -1148,6 +1199,7 @@ void drawClock(const World& world, int seconds, const Date& date) {
 
   struct { int x, y, k; } onTheMove[8];  // at most one piece per climber and crane worker
   int moves = 0;
+  const bool broken = scene.kind == SceneKind::Fix && scene.phase != ScenePhase::Jump;
   for (int d = 0; d < 4; d++) {
     const Crew& crew = world.crews[d];
     int hit = 0;
@@ -1159,6 +1211,7 @@ void drawClock(const World& world, int seconds, const Date& date) {
       else if (crew.active && crew.climber && crew.jobs[crew.job].seg == s) by = crew.climber;
       const bool moving = by && by->phase == Phase::Work;
       if (!(world.masks[d] >> s & 1) && !moving) continue;
+      if (broken && scene.digit == d && scene.spot == s) continue;  // drawn in front of the others
       if (moving) {
         const bool crane = by == crew.rigger;
         const double way = onItsWay(by->timer, (crane ? crew.craneJobs[crew.craneJob] : crew.jobs[crew.job]).add);
@@ -1183,6 +1236,7 @@ void drawClock(const World& world, int seconds, const Date& date) {
     }
   }
   for (int i = 0; i < moves; i++) turningBar(onTheMove[i].x, onTheMove[i].y, onTheMove[i].k);
+  if (broken) brokenBar(world);
   if (december && date.day >= 17 && date.day <= 26) tree(world);
   if (scene.kind == SceneKind::Drop && scene.phase != ScenePhase::Carry) {  // the piece that got away
     const double p = scene.phase == ScenePhase::Fall ? std::min(1.0, scene.timer * 4) : 1;

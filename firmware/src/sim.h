@@ -14,7 +14,7 @@ struct Segment { int cx, cy; bool vertical; int ladder; };
 extern const Segment SEGMENTS[7];
 extern const uint8_t DIGIT_MASK[10];
 
-enum class Role : uint8_t { Foreman, Climber, Carrier, Banger, Lurer, Rigger, Searcher, Kicker, Witness, Sleeper, Porter, Dozer, Dancer, Walker, Guest, Timekeeper, Cleaner, Medic, Tidier };
+enum class Role : uint8_t { Foreman, Climber, Carrier, Banger, Lurer, Rigger, Searcher, Kicker, Witness, Sleeper, Porter, Dozer, Dancer, Walker, Guest, Timekeeper, Cleaner, Medic, Tidier, Fixer };
 enum class Phase : uint8_t { Shift, Fetch, Extend, Up, Work, Down, Collapse, Handoff, Queue, Leave, Lower, Hoist };
 enum class Repeat : uint8_t { Once, Daily, Weekdays, Weekend };
 enum class AlarmState : uint8_t { Idle, Ringing, Snoozed };
@@ -82,7 +82,7 @@ struct Alarm {
 
 // Surprises: rare scenes for the quiet part of a minute. They never touch the digits.
 enum class SceneKind : uint8_t { None, Break, Cat, Night, Ufo,       // played in this order, over and over
-                                 Drop, Doze, Dance, Rain, Pigeon,      // small gags, more often, also in turn
+                                 Drop, Doze, Dance, Rain, Pigeon, Fix, // small gags, more often, also in turn
                                  Beer, Cake,                           // on certain days, on the hour
                                  Clean };                              // when a digit is dirty
 enum class ScenePhase : uint8_t {
@@ -95,6 +95,7 @@ enum class ScenePhase : uint8_t {
   Come, Set, Scrub, Pack,  // cleaning
   Glide, Sit, Splat, Shoo, Flit,  // pigeon
   Hurt, Load,  // dropped piece, between Ouch and Pick
+  Fail, Hurry, Rig, Mount, Mend, Test, Stow,  // repair
 };
 
 struct Birthday {
@@ -119,6 +120,7 @@ struct Surprises {
   int cleanliness = 2;                 // 0 low, 1 normal, 2 high, 3 spotless: the higher, the less dirt until somebody cleans
   uint8_t dirt[4][7] = {};             // 0-3 for every piece
   uint8_t marks[4] = {};               // on the top of a digit: 0, PAWS or SPLAT; part of its dirt
+  bool loose = false;                  // what breaks next: false = the light of a piece, true = it comes loose
   bool cleaning = false;               // the cleaner has begun and not got through all digits yet
   bool dusty = false;                  // the next piece put on raises dust
   struct { double timer = -1; int x = 0, y = 0, target = 0; } dust;  // drifting; timer < 0 = none
@@ -131,7 +133,8 @@ struct Scene {
   double beam = 0;  // lunch break: height of the beam
   int minute = 0;  // UFO: when it left with the foreman
   // the cat; the UFO uses the positions too
-  int spot = 0;  // cleaning: the segment being wiped
+  int spot = 0;  // cleaning, repair: the segment
+  bool loose = false;  // repair: it has come loose, otherwise its light is broken
   int digit = 0, side = 0, dir = 1;
   double nap = 0, x = 0, y = 0, leap = 0, fromX = 0, fromY = 0, toX = 0, toY = 0, anim = 0;
   bool moving = false;
