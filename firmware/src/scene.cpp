@@ -179,6 +179,33 @@ void bar(int cx, int cy, bool vertical) {
   }
 }
 
+// The same bar on its way from lying (k = 0) to standing (k = 9), 10 degrees per step
+void turningBar(int cx, int cy, int k) {
+  static constexpr int TURN[] = {256, 252, 241, 222, 196, 165, 128, 88, 44, 0};  // cosine, times 256
+  if (k == 0 || k == 9) {
+    bar(cx, cy, k == 9);
+    return;
+  }
+  const int cosine = TURN[k], sine = TURN[9 - k], half = (21 + k * 2 / 9) * 256 + 128;
+  for (int dy = -24; dy <= 24; dy++) {
+    int from = 0, last = 0;  // runs of one colour: 0 = nothing, 1 = lit, 2 = shade
+    for (int dx = -24; dx <= 25; dx++) {
+      const int along = std::abs(dx * cosine - dy * sine), across = dx * sine + dy * cosine;
+      const int now = dx == 25 || std::abs(across) > 1408 || along + std::abs(across) > half ? 0 : across >= 896 ? 2 : 1;
+      if (now == last) continue;
+      if (last) rect(cx + from, cy + dy, dx - from, 1, last == 2 ? Shade : Lit);
+      from = dx;
+      last = now;
+    }
+  }
+}
+
+// How far a piece is from the worker's hands (0) to its place on the digit (1). It is wobbled in, or loose, at the place.
+double onItsWay(double timer, bool add) {
+  const double p = std::min(1.0, std::max(0.0, add ? timer / 0.55 : (0.8 - timer) / 0.55));
+  return p * p * (3 - 2 * p);
+}
+
 void background(uint8_t wall = Wall) {
   rect(0, 0, SCREEN_W, SCREEN_H, wall);
   for (int y = 0; y < FLOOR_Y; y += 4) rect(0, y, SCREEN_W, 1, WallLine);
@@ -791,7 +818,12 @@ void worker(const World& world, const Worker& w) {
   const bool climbing = w.phase == Phase::Up || w.phase == Phase::Down;
   const bool working = w.phase == Phase::Work;
   const int step = static_cast<int>(w.anim * 7) % 2;
-  const bool armsUp = w.holding || climbing || working || w.role == Role::Banger || w.role == Role::Lurer ||
+  // Handing a piece over: both have their hands on it while it slides across
+  const Crew* pass = nullptr;
+  for (const Crew& c : world.crews)
+    if (c.active && c.climber && (c.climber->phase == Phase::Fetch || c.climber->phase == Phase::Handoff) && c.climber->timer > 0 &&
+        c.firstCarrier < c.carrierCount && (c.climber == &w || c.carriers[c.firstCarrier] == &w)) pass = &c;
+  const bool armsUp = w.holding || pass || climbing || working || w.role == Role::Banger || w.role == Role::Lurer ||
                       w.role == Role::Rigger || w.role == Role::Timekeeper || ouch || wet || zapped ||
                       (dancing && static_cast<int>(scene.timer * 2) % 2 == 1) || (w.role == Role::Dozer && w.y < FLOOR_Y) ||
                       (scene.kind == SceneKind::Cake && scene.phase == ScenePhase::Toast);
@@ -810,7 +842,14 @@ void worker(const World& world, const Worker& w) {
   headOf(w.dizzy > 0 ? HEAD_BACK : w.role == Role::Sleeper ? HEAD_SLEEPY : w.lookUp ? HEAD_UP : HEAD, x, top, flip, dirt);
   if (coat) sprite(HOOD, 5, x - 6, top + 1, flip);
   if (armsUp) {
-    const int reach = working ? static_cast<int>(w.timer * 10) % 2 * 2 : climbing && !w.holding ? step * 3 : 0;
+    bool turning = false;
+    if (working)
+      for (const Crew& c : world.crews) {
+        if (!c.active) continue;
+        if (c.climber == &w) turning = onItsWay(w.timer, c.jobs[c.job].add) < 1;
+        if (c.rigger == &w) turning = onItsWay(w.timer, c.craneJobs[c.craneJob].add) < 1;
+      }
+    const int reach = turning ? 0 : working ? static_cast<int>(w.timer * 10) % 2 * 2 : climbing && !w.holding ? step * 3 : 0;
     const int l = 9 - reach, r = 7 + reach;
     const uint8_t sleeve = dirt != Look::Normal ? spriteColor('W', dirt) : static_cast<uint8_t>(raincoats ? Yellow : Lit);
     rect(x - 5, top - 1 + (9 - l), 2, l, sleeve);
@@ -818,7 +857,11 @@ void worker(const World& world, const Worker& w) {
     rect(x + 3, top - 1 + (9 - r), 2, r, sleeve);
     rect(x + 3, top - 2 + (9 - r), 2, 2, Skin);
   }
-  if (w.holding && !working && w.role != Role::Rigger) bar(x, top - 7, false);
+  if (w.holding && !working && w.role != Role::Rigger) {
+    const double p = pass ? std::min(1.0, pass->climber->timer / 0.35) : 0;
+    const Worker& other = !pass ? w : pass->climber == &w ? *pass->carriers[pass->firstCarrier] : *pass->climber;
+    bar(x + roundOf((other.x - w.x) * p * p * (3 - 2 * p)), top - 7, false);
+  }
   if (w.role == Role::Banger) {  // hammer
     rect(x + (flip ? -5 : 4), top - 10, 1, 9, Brown);
     rect(x + (flip ? -7 : 2), top - 13, 5, 4, Grey);
@@ -1094,6 +1137,8 @@ void drawClock(const World& world, int seconds, const Date& date) {
     if (sky == WeatherKind::Snow) rect(156, y - 1, 9, 2, Grey);
   }
 
+  struct { int x, y, k; } onTheMove[8];  // at most one piece per climber and crane worker
+  int moves = 0;
   for (int d = 0; d < 4; d++) {
     const Crew& crew = world.crews[d];
     int hit = 0;
@@ -1105,6 +1150,16 @@ void drawClock(const World& world, int seconds, const Date& date) {
       else if (crew.active && crew.climber && crew.jobs[crew.job].seg == s) by = crew.climber;
       const bool moving = by && by->phase == Phase::Work;
       if (!(world.masks[d] >> s & 1) && !moving) continue;
+      if (moving) {
+        const bool crane = by == crew.rigger;
+        const double way = onItsWay(by->timer, (crane ? crew.craneJobs[crew.craneJob] : crew.jobs[crew.job]).add);
+        if (way < 1) {  // drawn in front of all digits
+          const double x = by->x, y = crane ? by->y + 5 + by->load * 12 : by->y - 24;
+          onTheMove[moves++] = {roundOf(x + (DIGIT_X[d] + SEGMENTS[s].cx - x) * way), roundOf(y + (DIGIT_Y + SEGMENTS[s].cy - y) * way),
+                                SEGMENTS[s].vertical ? roundOf(9 * way) : 0};
+          continue;
+        }
+      }
       const int shake = moving ? static_cast<int>(by->timer * 14) % 2 : 0;
       bar(DIGIT_X[d] + SEGMENTS[s].cx + shake, DIGIT_Y + SEGMENTS[s].cy + hit, SEGMENTS[s].vertical);
       const bool vertical = SEGMENTS[s].vertical;
@@ -1118,6 +1173,7 @@ void drawClock(const World& world, int seconds, const Date& date) {
         snowOn(DIGIT_X[d] + SEGMENTS[s].cx, DIGIT_Y + SEGMENTS[s].cy + hit - (vertical ? 23 : 5), vertical);
     }
   }
+  for (int i = 0; i < moves; i++) turningBar(onTheMove[i].x, onTheMove[i].y, onTheMove[i].k);
   if (december && date.day >= 17 && date.day <= 26) tree(world);
   if (scene.kind == SceneKind::Drop && scene.phase != ScenePhase::Carry) {  // the piece that got away
     const double p = scene.phase == ScenePhase::Fall ? std::min(1.0, scene.timer * 4) : 1;

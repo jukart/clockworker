@@ -127,6 +127,7 @@
       ['............', '............', '........GGG.', 'GG.GGGGGGKGO', '.GGGGGGGBGG.', '...GGBGGG...', '....BBG.....', '....BB......'],
     ],
   };
+  const TURN = [256, 252, 241, 222, 196, 165, 128, 88, 44, 0]; // cosine of 0, 10 .. 90 degrees, times 256
   const PAW = ['N.N.', 'NNN.', '.N..'];
   const SOOT = { ...PAL, Y: PAL.K, O: PAL.N, V: PAL.K, W: PAL.N, B: PAL.K, N: PAL.K }; // scorched helmet and clothes
   const WEATHER_ICONS = { // 9x8
@@ -251,6 +252,28 @@
         if (vertical) rect(cx - 5 + i, cy + start, 1, n, color);
         else rect(cx + start, cy - 5 + i, n, 1, color);
       }
+    }
+
+    // The same bar on its way from lying (k = 0) to standing (k = 9), 10 degrees per step
+    function turningBar(cx, cy, k) {
+      if (k === 0 || k === 9) { bar(cx, cy, k === 9); return; }
+      const cos = TURN[k], sin = TURN[9 - k], half = (21 + Math.floor(k * 2 / 9)) * 256 + 128;
+      for (let dy = -24; dy <= 24; dy++) {
+        let from = 0, last = 0; // runs of one colour: 0 = nothing, 1 = lit, 2 = shade
+        for (let dx = -24; dx <= 25; dx++) {
+          const along = Math.abs(dx * cos - dy * sin), across = dx * sin + dy * cos;
+          const now = dx === 25 || Math.abs(across) > 1408 || along + Math.abs(across) > half ? 0 : across >= 896 ? 2 : 1;
+          if (now === last) continue;
+          if (last) rect(cx + from, cy + dy, dx - from, 1, last === 2 ? C.shade : C.lit);
+          from = dx; last = now;
+        }
+      }
+    }
+
+    // How far a piece is from the worker's hands (0) to its place on the digit (1). It is wobbled in, or loose, at the place.
+    function onItsWay(timer, add) {
+      const p = Math.min(1, Math.max(0, add ? timer / 0.55 : (0.8 - timer) / 0.55));
+      return p * p * (3 - 2 * p);
     }
 
     function sprite(rows, x, y, flip, colors = PAL) {
@@ -638,7 +661,10 @@
       const kick = w.role === 'kicker' && scene && scene.phase === 'kick' && scene.timer % 1.1 < 0.3;
       const floating = w.role === 'foreman' && w.y < L.FLOOR_Y;
       const legs = kick ? KICK : ouch ? CLIMB[0] : floating ? WALK[Math.floor(world.tick / 6) % 2] : climbing ? CLIMB[frame] : w.moving ? WALK[frame] : STAND;
-      const armsUp = w.holding || climbing || working || w.role === 'banger' || w.role === 'lurer' || w.role === 'rigger' || w.role === 'timekeeper' || ouch || wet || zapped ||
+      // Handing a piece over: both have their hands on it while it slides across
+      const pass = world.crews.find(c => c && c.climber && (c.climber.phase === 'fetch' || c.climber.phase === 'handoff') &&
+        c.climber.timer > 0 && c.carriers.length && (c.climber === w || c.carriers[0] === w));
+      const armsUp = w.holding || pass || climbing || working || w.role === 'banger' || w.role === 'lurer' || w.role === 'rigger' || w.role === 'timekeeper' || ouch || wet || zapped ||
         (dancing && Math.floor(scene.timer * 2) % 2 === 1) || (w.role === 'dozer' && w.y < L.FLOOR_Y) ||
         (treat && scene.name === 'cake' && scene.phase === 'toast');
       const bob = w.moving && !climbing ? frame : 0;
@@ -651,13 +677,18 @@
       headOf(w.dizzy > 0 ? HEAD_BACK : w.role === 'sleeper' ? HEAD_SLEEPY : w.lookUp ? HEAD_UP : HEAD, x, top, flip, dirt);
       if (coat) sprite(HOOD, x - 6, top + 1, flip);
       if (armsUp) {
-        const reach = working ? Math.floor(w.timer * 10) % 2 * 2 : climbing && !w.holding ? frame * 3 : 0;
+        const turning = working && world.crews.some(c => c && ((c.climber === w && onItsWay(w.timer, c.jobs[c.job].add) < 1) ||
+          (c.rigger === w && onItsWay(w.timer, c.craneJobs[c.craneJob].add) < 1)));
+        const reach = turning ? 0 : working ? Math.floor(w.timer * 10) % 2 * 2 : climbing && !w.holding ? frame * 3 : 0;
         const l = 9 - reach, r = 7 + reach;
         const sleeve = dirt !== PAL ? dirt.W : raincoats ? PAL.Y : PAL.W;
         rect(x - 5, top - 1 + (9 - l), 2, l, sleeve); rect(x - 5, top - 2 + (9 - l), 2, 2, PAL.S);
         rect(x + 3, top - 1 + (9 - r), 2, r, sleeve); rect(x + 3, top - 2 + (9 - r), 2, 2, PAL.S);
       }
-      if (w.holding && !working && w.role !== 'rigger') bar(x, top - 7, false);
+      if (w.holding && !working && w.role !== 'rigger') {
+        const p = pass ? Math.min(1, pass.climber.timer / 0.35) : 0, other = !pass ? w : pass.climber === w ? pass.carriers[0] : pass.climber;
+        bar(x + Math.round((other.x - w.x) * p * p * (3 - 2 * p)), top - 7, false);
+      }
       if (w.role === 'banger') { // hammer
         rect(x + (flip ? -5 : 4), top - 10, 1, 9, PAL.N);
         rect(x + (flip ? -7 : 2), top - 13, 5, 4, PAL.G);
@@ -830,7 +861,8 @@
       if (sky === 'snow') rect(156, y - 1, 9, 2, PAL.G);
     }
 
-    // big digits; the piece being worked on wobbles
+    // big digits; the piece being worked on is turned into place and wobbles
+    const moving = [];
     for (let d = 0; d < 4; d++) {
       const crew = world.crews[d], climber = crew && crew.climber, rigger = crew && crew.rigger;
       for (let s = 0; s < 7; s++) {
@@ -838,6 +870,14 @@
         const busy = !!by && by.phase === 'work';
         if (!(world.masks[d] >> s & 1) && !busy) continue;
         const g = L.SEGMENTS[s];
+        if (busy) {
+          const way = onItsWay(by.timer, (by === rigger ? crew.craneJobs[crew.craneJob] : crew.jobs[crew.job]).add);
+          if (way < 1) { // drawn in front of all digits
+            const x = by.x, y = by === rigger ? by.y + 5 + by.load * 12 : by.y - 24;
+            moving.push([Math.round(x + (L.DIGIT_X[d] + g.cx - x) * way), Math.round(y + (L.DIGIT_Y + g.cy - y) * way), g.vertical ? Math.round(9 * way) : 0]);
+            continue;
+          }
+        }
         const hit = world.workers.some(w => w.role === 'banger' && w.digit === d && w.hop > 7) ? -1 : 0;
         const shake = busy ? Math.floor(by.timer * 14) % 2 : 0;
         bar(L.DIGIT_X[d] + g.cx + shake, L.DIGIT_Y + g.cy + hit, g.vertical);
@@ -850,6 +890,7 @@
         if (sky === 'snow' && !busy && open) snowOn(L.DIGIT_X[d] + g.cx, L.DIGIT_Y + g.cy + hit - (g.vertical ? 23 : 5), g.vertical);
       }
     }
+    for (const [x, y, k] of moving) turningBar(x, y, k);
     if (december && date.day >= 17 && date.day <= 26) tree();
     if (scene && scene.name === 'drop' && scene.phase !== 'carry') { // the piece that got away
       const p = scene.phase === 'fall' ? Math.min(1, scene.timer * 4) : 1;
